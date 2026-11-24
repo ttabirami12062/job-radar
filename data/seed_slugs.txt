@@ -956,6 +956,7 @@ gh dillards
 gh divcowest
 gh divergent
 gh dlrgroup
+gh dmcengineering_campus
 gh doordashcanada
 gh doordashusa
 gh drivewealth
@@ -970,6 +971,7 @@ gh dvtrading
 gh earnin
 gh ebury
 gh echodynecorp
+gh ecjobb
 gh edgewoodpartnersinsurancecenter
 gh edmentum
 gh efficientcomputer
@@ -980,6 +982,7 @@ gh emergentlabsinc
 gh emergingtalent
 gh energyhub
 gh energysolutions
+gh energysolutionsinternships
 gh engine
 gh engineersgate
 gh enigmaio
@@ -1422,6 +1425,8 @@ gh stratacareers
 gh stratolaunch
 gh striveworks
 gh stubhubinc
+gh studentinternships
+gh studentprogram
 gh studiokraftonboard
 gh summitpartnerslp
 gh superapp
@@ -3946,6 +3951,7 @@ wd pipersandler|wd501|Piper_Sandler_Careers
 wd pitneybowes|wd1|pbcareers
 wd pjm|wd5|pjmcareers
 wd pjtpartners|wd1|Careers
+wd plains|wd1|plains
 wd plantemoran|wd1|pmexternalcareers
 wd plastipak|wd1|Plastipak
 wd pluralsight|wd1|Careers
@@ -4668,6 +4674,7 @@ workable scout-clean-energy
 workable seeq
 workable semios
 workable senseye
+workable serko-ltd
 workable sigmadefense
 workable slip-robotics
 workable smartflower-solar-llc

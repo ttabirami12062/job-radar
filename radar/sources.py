@@ -15,7 +15,7 @@ UA = {"User-Agent": "Mozilla/5.0 (job-radar personal job search)"}
 
 
 # Workday rate-limits hard (HTTP 429) when many companies are asked at once.
-WORKDAY_SLOTS = threading.Semaphore(4)
+WORKDAY_SLOTS = threading.Semaphore(10)
 WORKABLE_SLOTS = threading.Semaphore(2)
 
 

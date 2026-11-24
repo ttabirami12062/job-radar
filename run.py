@@ -61,7 +61,18 @@ def title_ok(t):
     return filters.check_title(t) is None
 
 
+source_secs = Counter()
+
+
 def fetch(ats, slug, list_texts):
+    t = time.time()
+    try:
+        return _fetch(ats, slug, list_texts)
+    finally:
+        source_secs[ats] += time.time() - t
+
+
+def _fetch(ats, slug, list_texts):
     if ats == "list":
         return lists.lists_source(list_texts, title_ok)
     if ats == "linkedin":
@@ -195,7 +206,8 @@ def main():
                 j["first_seen"] = row[0] if row else now_s
                 j["baseline"] = j["first_seen"] <= first_ok
                 status = row[1] if row else "new"
-                keep, reason = filters.evaluate(j, now)
+                # Judged against the time this board was read, so a long run can't shift the 24h window.
+                keep, reason = filters.evaluate(j, datetime.now(timezone.utc))
                 reasons[reason or "KEPT"] += 1
                 db.execute(
                     """insert into jobs (key, company, ats, title, location, url, posted_at, first_seen, last_seen,
@@ -284,6 +296,8 @@ def main():
     (DATA / "fresh_jobs.json").write_text(json.dumps(
         [{k: v for k, v in j.items() if k not in ("description", "baseline")} for j in kept], indent=2))
 
+    print("\nTime spent per source (summed across parallel workers):",
+          ", ".join(f"{a} {s / 60:.1f}m" for a, s in source_secs.most_common()))
     print(f"\nDone in {time.time() - start:.0f}s. {total} jobs read from {len(companies) - failed} boards ({failed} boards failed).")
     print("\nWhy jobs were dropped:")
     for r, c in reasons.most_common():

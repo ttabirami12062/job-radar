@@ -4,7 +4,8 @@
 <dict>
     <key>Label</key><string>com.jobradar.collector</string>
     <key>ProgramArguments</key>
-    <array><string>/usr/bin/python3</string><string>-u</string><string>run.py</string></array>
+    <!-- caffeinate keeps the Mac from idle-sleeping only while a check is running -->
+    <array><string>/usr/bin/caffeinate</string><string>-i</string><string>/usr/bin/python3</string><string>-u</string><string>run.py</string></array>
     <key>WorkingDirectory</key><string>/Users/abirami/projects/job-radar</string>
     <!-- every 3 hours; a run missed during sleep happens on wake -->
     <key>StartInterval</key><integer>10800</integer>
