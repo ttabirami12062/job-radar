@@ -1,6 +1,7 @@
 """Decide whether a job is worth Abi's time. Each check returns a reason when it says no,
 so a run can show exactly why jobs were dropped and the rules can be tuned."""
 import re
+import unicodedata
 from datetime import datetime, timedelta, timezone
 
 
@@ -31,11 +32,25 @@ TITLE_SKIP = re.compile(
 )
 
 
+# The title has to name an engineering job, not just mention AI or software.
+TITLE_ROLE = re.compile(r"engineer|developer|programmer|scientist|\bswe\b|\bsde\b|\bcoder\b", re.I)
+# Seniority words in other languages ("Ingénieur IA Sénior", "confirmé(e)").
+TITLE_SKIP_OTHER = re.compile(r"confirme|experimente|erfahren|\bsenior\b|\bsenor\b|\bpleno\b", re.I)
+
+
+def plain(s):
+    return unicodedata.normalize("NFKD", s or "").encode("ascii", "ignore").decode()
+
+
 def check_title(title):
-    if TITLE_SKIP.search(title):
-        return f"title: {TITLE_SKIP.search(title).group(0).strip()}"
+    title = plain(title)
+    hit = TITLE_SKIP.search(title) or TITLE_SKIP_OTHER.search(title)
+    if hit:
+        return f"title: {hit.group(0).strip()}"
     if not TITLE_WANT.search(title):
         return "title: not a target role"
+    if not TITLE_ROLE.search(title):
+        return "title: not an engineering role"
     return None
 
 
@@ -64,7 +79,10 @@ NON_US = re.compile(
     r"vietnam|malaysia|indonesia|thailand|emea|apac|latam|europe|romania|ukraine|sweden|stockholm|"
     r"switzerland|zurich|denmark|copenhagen|italy|milan|czech|prague|belgium|austria|vienna|norway|"
     r"finland|hungary|serbia|greece|turkey|istanbul|uae|dubai|egypt|nigeria|kenya|south africa|"
-    r"new zealand|estonia|lithuania|latvia|bulgaria|croatia|pakistan|bangladesh|sri lanka",
+    r"new zealand|estonia|lithuania|latvia|bulgaria|croatia|pakistan|bangladesh|sri lanka|"
+    r"morocco|maroc|rabat|casablanca|tunisia|tunisie|tunis\b|algeria|saudi|riyadh|qatar|doha|ghana|"
+    r"ethiopia|jordan|lebanon|cyprus|luxembourg|slovakia|slovenia|iceland|uruguay|ecuador|guatemala|"
+    r"panama|dominican|puerto rico|nepal|cambodia|kazakhstan|armenia|georgia, tbilisi|\(abroad\)",
     re.I,
 )
 STATE_ABBR = re.compile(r"(?:,|\b-)\s*(" + "|".join(US_STATES) + r")\b")
@@ -189,7 +207,8 @@ BLOCKED_COMPANIES = re.compile(
     r"collabera|infosys|cognizant|tata consultancy|\btcs\b|wipro|\bhcl\b|tech ?mahindra|capgemini|"
     r"mindtree|ltimindtree|mphasis|accenture federal|jobot|\bdice\b|cybercoders|robert half|"
     r"teksystems|insight global|randstad|kforce|apex systems|staffing|recruiting|talent solutions|"
-    r"consultancy|consulting services|it services|infotech|software solutions|tech solutions llc|\btalent",
+    r"consultancy|consulting services|it services|infotech|software solutions|tech solutions llc|\btalent|"
+    r"weekday ai|\bweekday\b",
     re.I,
 )
 STAFFING_TEXT = re.compile(

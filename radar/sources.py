@@ -231,7 +231,10 @@ def smartrecruiters(slug, title_ok=None):
                     desc = "\n".join(strip_html(s.get("text")) for s in (ad.get("sections") or {}).values() if isinstance(s, dict))
                 except Exception:
                     pass
-            place = ", ".join(x for x in [loc.get("city"), loc.get("region"), (loc.get("country") or "").upper()] if x)
+            # Country codes like "MA" (Morocco) or "TN" (Tunisia) look like US states, so spell it out.
+            country = (loc.get("country") or "").lower()
+            country = "United States" if country == "us" else f"{country.upper()} (abroad)" if country else ""
+            place = ", ".join(x for x in [loc.get("city"), loc.get("region"), country] if x)
             if loc.get("remote"):
                 place += " (Remote)"
             out.append(job((p.get("company") or {}).get("name") or slug, "smartrecruiters", p["id"], p["name"],
