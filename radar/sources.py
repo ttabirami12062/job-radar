@@ -19,9 +19,9 @@ WORKDAY_SLOTS = threading.Semaphore(4)
 WORKABLE_SLOTS = threading.Semaphore(2)
 
 
-def get_json(url, body=None, timeout=20):
+def get_json(url, body=None, timeout=20, headers=None):
     data = json.dumps(body).encode() if body is not None else None
-    headers = dict(UA)
+    headers = {**UA, **(headers or {})}
     if data:
         headers["Content-Type"] = "application/json"
     for attempt in range(4):
@@ -112,7 +112,9 @@ def ashby(slug):
     return out
 
 
-WORKDAY_SEARCHES = ["software engineer", "software developer", "machine learning", "new grad"]
+# Workday ranks by relevance, not date, so page deeper (up to 100 results) for big employers.
+WORKDAY_SEARCHES = ["software", "machine learning", "new grad"]
+WORKDAY_MAX_RESULTS = 100
 
 
 def workday_posted(label, now):
@@ -132,14 +134,23 @@ def workday(slug, title_ok=None):
         return _workday(slug, title_ok)
 
 
-def _workday(slug, title_ok=None):
+def _workday(slug, title_ok=None, host=None, link_base=None):
     tenant, wd, site = slug.split("|")
-    base = f"https://{tenant}.{wd}.myworkdayjobs.com"
+    base = host or f"https://{tenant}.{wd}.myworkdayjobs.com"
+    link_base = link_base or f"{base}/{site}"
     api = f"{base}/wday/cxs/{tenant}/{site}"
     now = datetime.now(timezone.utc)
     seen, out = set(), []
+    pages = []
     for term in WORKDAY_SEARCHES:
-        d = get_json(f"{api}/jobs", {"appliedFacets": {}, "limit": 20, "offset": 0, "searchText": term})
+        offset = 0
+        while offset < WORKDAY_MAX_RESULTS:
+            d = get_json(f"{api}/jobs", {"appliedFacets": {}, "limit": 20, "offset": offset, "searchText": term})
+            pages.append(d)
+            offset += 20
+            if offset >= (d.get("total") or 0):
+                break
+    for d in pages:
         for p in d.get("jobPostings", []):
             path = p.get("externalPath")
             if not path or path in seen:
@@ -163,7 +174,7 @@ def _workday(slug, title_ok=None):
             if not loc or re.match(r"\d+ locations", loc, re.I):
                 loc = f"{loc} {path.split('/')[2].replace('-', ' ')}".strip()
             out.append(job(tenant, "workday", req, p.get("title"), loc,
-                           f"{base}/{site}{path}", posted, desc, label))
+                           f"{link_base}{path}", posted, desc, label))
     return out
 
 
@@ -173,7 +184,7 @@ FETCHERS = {"greenhouse": greenhouse, "lever": lever, "ashby": ashby, "workday":
 # ── MORE COMPANY JOB SYSTEMS ──
 # Sources whose dates are only a day (or missing) are "coarse": the filters lean on
 # when we first saw the job instead of trusting the date alone.
-COARSE = {"workday", "amazon", "oracle", "workable", "icims", "list", "linkedin"}
+COARSE = {"workday", "amazon", "oracle", "workable", "icims", "list", "linkedin", "tiktok", "rippling", "eightfold"}
 
 
 def day_to_time(d, now):
@@ -326,3 +337,87 @@ def icims(host, title_ok=None):
 
 FETCHERS.update({"amazon": amazon, "smartrecruiters": smartrecruiters, "workable": workable,
                  "oracle": oracle, "icims": icims})
+
+
+def eightfold(slug, title_ok=None):
+    # Eightfold career sites (Microsoft, Qualcomm, John Deere...) share one search API.
+    host, domain = slug.split("|")
+    now = datetime.now(timezone.utc)
+    out, seen = [], set()
+    for term in ["software engineer", "machine learning", "developer"]:
+        for start in range(0, 100, 10):
+            d = get_json(f"https://{host}/api/pcsx/search?domain={domain}&query={urllib.request.quote(term)}"
+                         f"&location=United%20States&start={start}&sort_by=timestamp").get("data") or {}
+            positions = d.get("positions") or []
+            for p in positions:
+                if p["id"] in seen:
+                    continue
+                seen.add(p["id"])
+                posted = datetime.fromtimestamp(p["postedTs"], tz=timezone.utc) if p.get("postedTs") else None
+                desc = ""
+                if posted and now - posted <= timedelta(days=1) and (title_ok is None or title_ok(p["name"])):
+                    try:
+                        det = get_json(f"https://{host}/api/pcsx/position_details?position_id={p['id']}&domain={domain}")
+                        desc = strip_html((det.get("data") or {}).get("jobDescription"))
+                    except Exception:
+                        pass
+                url = p.get("positionUrl") or f"/careers/job/{p['id']}"
+                out.append(job(domain.split(".")[0], "eightfold", p["id"], p["name"],
+                               " / ".join(p.get("standardizedLocations") or p.get("locations") or []),
+                               url if url.startswith("http") else f"https://{host}{url}", posted, desc))
+            # Sorted newest first: once a page is all older than 2 days, the rest are too.
+            if len(positions) < 10 or all(p.get("postedTs", 0) < (now - timedelta(days=2)).timestamp() for p in positions):
+                break
+    return out
+
+
+def tiktok(_slug="tiktok", title_ok=None):
+    # No dates in TikTok's feed, so freshness comes from when we first saw each job.
+    out, seen = [], set()
+    for term in ["software engineer", "machine learning", "graduate"]:
+        for offset in range(0, 1000, 100):
+            d = get_json("https://api.lifeattiktok.com/api/v1/public/supplier/search/job/posts",
+                         {"recruitment_id_list": [], "job_category_id_list": [], "subject_id_list": [],
+                          "location_code_list": [], "keyword": term, "limit": 100, "offset": offset},
+                         headers={"website-path": "tiktok"}).get("data") or {}
+            posts = d.get("job_post_list") or []
+            for p in posts:
+                if p["id"] in seen:
+                    continue
+                seen.add(p["id"])
+                places, c = [], p.get("city_info")
+                while c:
+                    places.append(c.get("en_name") or "")
+                    c = c.get("parent")
+                desc = f"{p.get('description') or ''}\n{p.get('requirement') or ''}"
+                out.append(job("TikTok", "tiktok", p["id"], p["title"], ", ".join(dict.fromkeys(places)),
+                               f"https://lifeattiktok.com/search/{p['id']}", None, desc))
+            if len(posts) < 100:
+                break
+    return out
+
+
+def rippling(slug, title_ok=None):
+    # Rippling boards have no dates either; first-seen time decides freshness.
+    out, page = [], 0
+    while page < 10:
+        d = get_json(f"https://ats.rippling.com/api/v2/board/{slug}/jobs?page={page}&pageSize=100")
+        for p in d.get("items", []):
+            locs = p.get("locations") or []
+            out.append(job(slug, "rippling", p["id"], p["name"], " / ".join(l.get("name", "") for l in locs),
+                           p["url"], None, ""))
+        page += 1
+        if page >= d.get("totalPages", 1):
+            break
+    return out
+
+
+def workday_site(slug, title_ok=None):
+    # Same Workday API on the wdN.myworkdaysite.com address some companies use.
+    wd, tenant, site = slug.split("|")
+    with WORKDAY_SLOTS:
+        return _workday(f"{tenant}|{wd}|{site}", title_ok, host=f"https://{wd}.myworkdaysite.com",
+                        link_base=f"https://{wd}.myworkdaysite.com/recruiting/{tenant}/{site}")
+
+
+FETCHERS.update({"eightfold": eightfold, "tiktok": tiktok, "rippling": rippling, "workday_site": workday_site})

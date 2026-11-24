@@ -8,3 +8,4 @@ resumes/
 data/run.lock
 data/*.log
 data/*.db-journal
+.env

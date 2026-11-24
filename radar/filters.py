@@ -233,7 +233,7 @@ def evaluate(j, now=None):
     fresh = timedelta(hours=MAX_AGE_HOURS)
     age = now - datetime.fromisoformat(j["posted_at"]) if j.get("posted_at") else None
     posted_ok = age is not None and age <= fresh
-    vague = age is None or (j["ats"] == "workday" and age <= timedelta(hours=48))
+    vague = age is None or (j["ats"] in ("workday", "workday_site") and age <= timedelta(hours=48))
     seen_ok = vague and not j.get("baseline") and now - datetime.fromisoformat(j["first_seen"]) <= fresh
     if not (posted_ok or seen_ok):
         return False, "older than 24h" if j.get("posted_at") else "no date (first check)"

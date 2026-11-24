@@ -16,7 +16,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from pathlib import Path
 
-from radar import filters, lists, match, verify
+from radar import ai_review, filters, lists, match, verify
 from radar.sources import COARSE, FETCHERS
 
 ROOT = Path(__file__).parent
@@ -24,10 +24,12 @@ DATA = ROOT / "data"
 DB = DATA / "jobs.db"
 SEEDS = DATA / "seed_slugs.txt"
 ATS_NAMES = {"gh": "greenhouse", "lever": "lever", "ashby": "ashby", "wd": "workday", "icims": "icims",
-             "sr": "smartrecruiters", "workable": "workable", "oracle": "oracle"}
+             "sr": "smartrecruiters", "workable": "workable", "oracle": "oracle", "ef": "eightfold",
+             "rippling": "rippling", "wds": "workday_site"}
 # When the same job shows up in several places, keep the copy with the best data.
 SOURCE_RANK = {"greenhouse": 0, "lever": 0, "ashby": 0, "smartrecruiters": 0, "workday": 1, "oracle": 1,
-               "amazon": 1, "workable": 1, "icims": 1, "list": 2, "linkedin": 3}
+               "amazon": 1, "workable": 1, "icims": 1, "eightfold": 1, "workday_site": 1, "tiktok": 1,
+               "rippling": 1, "list": 2, "linkedin": 3}
 
 
 def load_companies():
@@ -46,7 +48,7 @@ def open_db():
         posted_at text, first_seen text, last_seen text, years int, sponsorship text,
         keep int, reason text, status text default 'new', description text)""")
     db.execute("create table if not exists runs (started text, finished text, boards int, failed int, jobs_read int, kept int)")
-    for col in ("match", "real_posted", "date_check", "notified"):
+    for col in ("match", "real_posted", "date_check", "notified", "ai"):
         try:
             db.execute(f"alter table jobs add column {col} text")
         except sqlite3.OperationalError:
@@ -86,12 +88,51 @@ def refresh_seeds(list_texts):
 ALERT_SCORE = 80
 
 
+def ai_second_opinion(db, kept, reasons):
+    """AI review of each new job (once per job). Drops only on quoted evidence."""
+    if not ai_review.available():
+        return kept
+    todo = []
+    for j in kept:
+        cached = db.execute("select ai from jobs where key=?", (j["key"],)).fetchone()
+        if cached and cached[0]:
+            j["ai"] = json.loads(cached[0])
+        elif len(j.get("description") or "") > 300:
+            todo.append(j)
+    print(f"\nAI review of {len(todo)} new jobs...")
+
+    def one(j):
+        try:
+            return ai_review.review(j)
+        except Exception as e:
+            print(f"  AI review failed for {j['company']}: {str(e)[:80]}")
+            return None
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for j, r in zip(todo, pool.map(one, todo)):
+            if r:
+                j["ai"] = r
+                db.execute("update jobs set ai=? where key=?", (json.dumps(r), j["key"]))
+    out = []
+    for j in kept:
+        drop = (j.get("ai") or {}).get("drop")
+        if drop:
+            reasons[drop.split(" (")[0]] += 1
+            reasons["KEPT"] -= 1
+            db.execute("update jobs set keep=0, reason=? where key=?", (drop, j["key"]))
+            continue
+        out.append(j)
+    db.commit()
+    return out
+
+
 def notify(jobs):
     """Mac notification for new strong matches. Each job is announced once."""
     if not jobs:
         return
-    top = sorted(jobs, key=lambda j: -j["match"]["score"])
-    lines = [f"{j['match']['score']}% {j['company']}: {j['title']}" for j in top[:3]]
+    fit = lambda j: (j.get("ai") or {}).get("fit_score") or j["match"]["score"]
+    top = sorted(jobs, key=lambda j: -fit(j))
+    lines = [f"{fit(j)}% {j['company']}: {j['title']}" for j in top[:3]]
     more = f" (+{len(jobs) - 3} more)" if len(jobs) > 3 else ""
     title = f"{len(jobs)} new strong match{'es' if len(jobs) > 1 else ''}{more}"
     body = " · ".join(lines).replace('"', "'")[:230]
@@ -116,7 +157,7 @@ def main():
     list_texts = lists.download_lists()
     print(f"  {refresh_seeds(list_texts)} new company boards discovered")
     companies = load_companies()[: args.limit] if args.limit else load_companies()
-    companies += [("amazon", "amazon"), ("list", "all")] + ([] if args.no_linkedin else [("linkedin", "all")])
+    companies += [("amazon", "amazon"), ("tiktok", "tiktok"), ("list", "all")] + ([] if args.no_linkedin else [("linkedin", "all")])
     db = open_db()
     now = datetime.now(timezone.utc)
     now_s = now.isoformat()
@@ -227,9 +268,10 @@ def main():
     for j in kept:
         match.match(j)
         db.execute("update jobs set match=? where key=?", (json.dumps(j["match"]), j["key"]))
+    kept = ai_second_opinion(db, kept, reasons)
     strong = []
     for j in kept:
-        score = j["match"].get("score") or 0
+        score = (j.get("ai") or {}).get("fit_score") or j["match"].get("score") or 0
         verified = not j.get("date_check", "").startswith("not verified")
         seen = db.execute("select notified from jobs where key=?", (j["key"],)).fetchone()
         if score >= ALERT_SCORE and verified and not (seen and seen[0]):

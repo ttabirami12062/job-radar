@@ -28,7 +28,7 @@ def jobs():
     # Applied and hidden jobs stay visible in their tabs after they stop being fresh.
     rows = con.execute(
         """select key, company, ats, title, location, url, posted_at, first_seen, years, sponsorship,
-                  status, match, date_check, length(description) as desc_len
+                  status, match, date_check, ai, length(description) as desc_len
            from jobs
            where (keep=1 and last_seen >= ?) or status in ('applied', 'hidden', 'saved')""",
         (last["started"] if last else "",),
@@ -37,6 +37,7 @@ def jobs():
     for r in rows:
         j = dict(r)
         j["match"] = json.loads(j["match"]) if j["match"] else None
+        j["ai"] = json.loads(j["ai"]) if j["ai"] else None
         out.append(j)
     return {"jobs": out, "last_run": dict(last) if last else None, "running": is_running()}
 

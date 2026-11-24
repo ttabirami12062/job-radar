@@ -43,6 +43,8 @@ SEED_PATTERNS = [
     ("sr", r"(?:jobs|careers)\.smartrecruiters\.com/(?!oneclick)([A-Za-z0-9_-]+)"),
     ("workable", r"apply\.workable\.com/(?!j\b|api\b)([a-z0-9_-]+)"),
     ("oracle", r"([a-z0-9.-]+\.oraclecloud\.com)/hcmUI/CandidateExperience/[a-z_]+/sites/([A-Za-z0-9_]+)"),
+    ("rippling", r"ats\.rippling\.com/(?!api\b)([a-z0-9-]+)/jobs"),
+    ("wds", r"(wd\d+)\.myworkdaysite\.com/(?:[a-z]{2}-[A-Z]{2}/)?recruiting/([^/\s\"]+)/([^/?#\s\"]+)"),
 ]
 
 

@@ -65,6 +65,8 @@
   .actions a.apply { text-align: center; background: var(--accent); color: #fff; text-decoration: none; font-weight: 600; border-radius: 8px; padding: 7px 12px; }
   .actions button { font-size: 13px; padding: 5px 10px; }
   .done { color: var(--good); font-weight: 600; font-size: 13px; text-align: center; }
+  .ai { margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: var(--accent-soft); font-size: 13px; }
+  .ai b { color: var(--accent); }
   .empty { text-align: center; color: var(--muted); padding: 60px 0; }
   .runlog { font-size: 12px; color: var(--muted); padding-bottom: 8px; white-space: pre-wrap; }
   @media (max-width: 640px) {
@@ -113,9 +115,10 @@ const RESUME_NAMES = {ai: "AI", ml: "ML", backend: "Backend", fullstack: "Full-s
                       "software-testing": "Testing", linux: "Linux"};
 const SOURCE_NAMES = {greenhouse: "Greenhouse", lever: "Lever", ashby: "Ashby", workday: "Workday", amazon: "Amazon",
                       oracle: "Oracle", icims: "iCIMS", smartrecruiters: "SmartRecruiters", workable: "Workable",
-                      list: "Daily list", linkedin: "LinkedIn"};
+                      list: "Daily list", linkedin: "LinkedIn", eightfold: "Eightfold", tiktok: "TikTok",
+                      rippling: "Rippling", workday_site: "Workday"};
 // These sources only give a day (or nothing), so "when" is shown as "today" rather than exact hours.
-const COARSE = new Set(["workday", "amazon", "oracle", "workable", "icims", "list", "linkedin"]);
+const COARSE = new Set(["workday", "amazon", "oracle", "workable", "icims", "list", "linkedin", "tiktok", "rippling", "workday_site"]);
 
 let state = {jobs: [], tab: "fresh", role: "all"};
 const $ = (id) => document.getElementById(id);
@@ -148,13 +151,15 @@ function visible() {
   const min = +$("minScore").value;
   let list = state.jobs.filter((j) => tabOf(j) === state.tab);
   if (state.tab === "fresh" && !$("unverified").checked) list = list.filter((j) => !unverified(j));
-  if (state.role !== "all") list = list.filter((j) => j.match && j.match.best === state.role);
-  if (min) list = list.filter((j) => j.match && j.match.score >= min);
+  const bestOf = (j) => j.ai?.best_resume || j.match?.best;
+  const scoreOf = (j) => j.ai?.fit_score ?? j.match?.score ?? -1;
+  if (state.role !== "all") list = list.filter((j) => bestOf(j) === state.role);
+  if (min) list = list.filter((j) => scoreOf(j) >= min);
   if (q) list = list.filter((j) => [j.title, j.company, j.location, ...(j.match?.matched || []), ...(j.match?.missing || [])]
                                     .join(" ").toLowerCase().includes(q));
   const t = (j) => new Date(j.posted_at || j.first_seen).getTime();
   list.sort($("sort").value === "match"
-    ? (a, b) => (b.match?.score ?? -1) - (a.match?.score ?? -1) || t(b) - t(a)
+    ? (a, b) => scoreOf(b) - scoreOf(a) || t(b) - t(a)
     : (a, b) => t(b) - t(a));
   return list;
 }
@@ -166,10 +171,13 @@ function skillRow(label, items, cls) {
 
 function card(j) {
   const m = j.match || {};
-  const score = m.score ?? null;
+  const ai = j.ai;
+  // The AI's fit score and resume pick win when there is one; the skill match is the fallback.
+  const score = ai?.fit_score ?? m.score ?? null;
+  const best = ai?.best_resume || m.best;
   const sc = score === null ? "s-low" : score >= 80 ? "s-good" : score >= 60 ? "s-mid" : "s-low";
   const tags = [
-    m.best ? `<span class="tag resume">Use ${RESUME_NAMES[m.best] || m.best} resume</span>` : "",
+    best ? `<span class="tag resume">Use ${RESUME_NAMES[best] || best} resume</span>` : "",
     j.years ? `<span class="tag">${j.years}+ yrs asked</span>` : `<span class="tag">no years listed</span>`,
     j.sponsorship === "yes" ? `<span class="tag yes">sponsors visas</span>` : `<span class="tag">visa: not mentioned</span>`,
     unverified(j)
@@ -177,7 +185,10 @@ function card(j) {
       : `<span class="tag ok" title="${esc(j.date_check || "")}">✓ date checked</span>`,
     `<span class="tag">${SOURCE_NAMES[j.ats] || j.ats}</span>`,
   ].join("");
-  const skills = m.best
+  const skills = ai
+    ? `<div class="ai"><b>AI:</b> ${esc(ai.verdict)}</div>` + skillRow("Strengths", ai.strengths, "have")
+      + skillRow("Must-haves you're missing", ai.missing_must_haves, "miss") + skillRow("Nice-to-haves missing", ai.missing_nice_to_haves, "other")
+    : m.best
     ? skillRow("You have", m.matched, "have") + skillRow("On another resume", m.on_other_resume, "other") + skillRow("Missing", m.missing, "miss")
     : `<div style="color:var(--muted)">${esc(m.note || "Open the job to see the full description")}</div>`;
   const acts = j.status === "applied"
