@@ -85,7 +85,41 @@ def _fetch(ats, slug, list_texts):
 def same_job(j):
     norm = lambda s: re.sub(r"\b(inc|llc|corp|corporation|company|co|technologies|the|usa|us)\b|[^a-z0-9]", "",
                             re.sub(r"\([^)]*\)", "", (s or "").lower()))
-    return norm(j["company"]), norm(j["title"])
+    # "New Grad 2027: Associate Software Engineer" and "Associate Software Engineer New Grad" are one job.
+    title = re.sub(r"\b(new grad(uate)?|20\d\d|start|grads?)\b", "", (j["title"] or "").lower())
+    return norm(j["company"]), norm(title)
+
+
+def same_link(j):
+    # The same posting linked two ways: ".../en-US/bcbsma/job/..." vs ".../bcbsma/job/...", ".../apply".
+    url = re.sub(r"[?#].*$", "", (j.get("url") or "").lower())
+    url = re.sub(r"/[a-z]{2}-[a-z]{2}(?=/)|/apply/?$|/$", "", re.sub(r"^https?://(www\.)?", "", url))
+    return url if "jobright.ai" not in url and "go.vansh" not in url else None
+
+
+def merge_duplicates(kept):
+    """One job per real posting, from the best source. Jobs are the same if their company + title
+    or their link match."""
+    group = {}
+    def find(i):
+        while group.setdefault(i, i) != i:
+            i = group[i]
+        return i
+    seen = {}
+    for i, j in enumerate(kept):
+        for k in (("t",) + same_job(j), ("u", same_link(j))):
+            if k[-1] is None:
+                continue
+            if k in seen:
+                group[find(i)] = find(seen[k])
+            else:
+                seen[k] = i
+    best = {}
+    for i, j in enumerate(kept):
+        g = find(i)
+        if g not in best or SOURCE_RANK[j["ats"]] < SOURCE_RANK[best[g]["ats"]]:
+            best[g] = j
+    return list(best.values())
 
 
 def refresh_seeds(list_texts):
@@ -271,17 +305,13 @@ def main():
     kept = still
     db.commit()
 
-    best = {}
-    for j in kept:
-        k = same_job(j)
-        if k not in best or SOURCE_RANK[j["ats"]] < SOURCE_RANK[best[k]["ats"]]:
-            best[k] = j
+    best = merge_duplicates(kept)
     dupes = len(kept) - len(best)
-    chosen = {j["key"] for j in best.values()}
+    chosen = {j["key"] for j in best}
     for j in kept:
         if j["key"] not in chosen:
             db.execute("update jobs set keep=0, reason='duplicate of another source' where key=?", (j["key"],))
-    kept = sorted(best.values(), key=lambda j: j["posted_at"] or j["first_seen"], reverse=True)
+    kept = sorted(best, key=lambda j: j["posted_at"] or j["first_seen"], reverse=True)
     for j in kept:
         match.match(j)
         db.execute("update jobs set match=? where key=?", (json.dumps(j["match"]), j["key"]))
