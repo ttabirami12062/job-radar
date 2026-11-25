@@ -205,6 +205,11 @@ def main():
                 row = db.execute("select first_seen, status from jobs where key=?", (j["key"],)).fetchone()
                 j["first_seen"] = row[0] if row else now_s
                 j["baseline"] = j["first_seen"] <= first_ok
+                # "Posted Today" style sources get stamped with the time of this run; the job was
+                # already up when we first saw it, so that's the latest it can have been posted.
+                if (j["ats"] in COARSE and j["posted_at"]
+                        and datetime.fromisoformat(j["first_seen"]) < datetime.fromisoformat(j["posted_at"])):
+                    j["posted_at"] = j["first_seen"]
                 status = row[1] if row else "new"
                 # Judged against the time this board was read, so a long run can't shift the 24h window.
                 keep, reason = filters.evaluate(j, datetime.now(timezone.utc))
@@ -280,6 +285,12 @@ def main():
     for j in kept:
         match.match(j)
         db.execute("update jobs set match=? where key=?", (json.dumps(j["match"]), j["key"]))
+        gap = j["match"].get("core_gap")
+        if gap:
+            reasons[f"built around {gap} (not on your resumes)"] += 1
+            db.execute("update jobs set keep=0, reason=? where key=?",
+                       (f"built around {gap} (not on your resumes)", j["key"]))
+    kept = [j for j in kept if not j["match"].get("core_gap")]
     kept = ai_second_opinion(db, kept, reasons)
     strong = []
     for j in kept:

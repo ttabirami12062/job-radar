@@ -15,9 +15,10 @@ Seeds in `data/seed_slugs.txt` (~4,700): gh, lever, ashby, wd (tenant|wdN|site),
 
 ## Accuracy rules Abi cares about most
 - Dates: use the source's real posting date (Greenhouse first_published, Ashby publishedAt, Lever createdAt, Workday startDate, Microsoft postedTs). Day-only dates = noon that day. Lists and LinkedIn show their own (often months-later) date, so their jobs must be verified at the source or borrow the company board's date; unverifiable ones are hidden by default. First-seen time is only used when there's no date at all (iCIMS, TikTok, Rippling) or Workday's vague "Posted Yesterday", never on a board's first check.
-- Level: main must-have years (not the smallest number), ignore "preferred", words-as-numbers, Master's option, "degree OR N years" = 0; senior/experienced wording in the description drops it unless the title says new grad/junior/associate/entry. Not Product Engineer.
-- Sponsorship: drop on explicit no / citizens only / clearance / ITAR; defense contractors dropped by name.
-- Resume: chosen by job role from the title (AI→ai, ML→ml, ...); generic SWE picks among backend/fullstack/frontend/ai/ml by skills.
+- Level: main must-have years (not the smallest number), ignore "preferred", words-as-numbers, Master's option, "degree OR N years" = 0. **2+ years drops it, and so does 1+ year of *professional* / industry / non-internship experience** (Abi's call: titles say junior but posts ask for this). "1+ years (including internships)" is fine. Senior/experienced wording in the description drops it unless the title says new grad/junior/associate/entry. Not Product Engineer.
+- Sponsorship: any sentence mentioning sponsorship with a "no" in it (unless it's a yes or "not guaranteed"); clearance of any kind (security, customer, public trust, "obtain and maintain"); US citizens / green card / US persons / export control as a requirement (not EEO boilerplate); defense contractors dropped by name.
+- Resume: chosen by job role from the title (AI→ai, ML→ml, ...); generic SWE picks among backend/fullstack/frontend/ai/ml by skills. Score is weighted: skills named in the title or repeated in the post count more. A job built around a platform none of her resumes have (SAP, Salesforce, ServiceNow, mainframe, Qlik/Tableau, ...) is dropped; missing a mainstream language (C#, Angular) only lowers the score.
+- Order: newest first. "Posted Today" sources (Workday etc.) use the time we first saw the job, never the time of the latest run.
 
 ## Be polite to sites
 Jobright job pages sit behind a bot check: never open them. Workday and Workable rate-limit (semaphores in sources.py; Workable uses the public widget feed). Avoid back-to-back full runs while testing.

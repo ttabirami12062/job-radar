@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 
 
 MAX_AGE_HOURS = 24
-MAX_YEARS = 2  # SDE 1 / early career: drop anything that asks for 3+ years
+MAX_YEARS = 1  # SDE 1 / early career: 2+ years is out, and so is 1+ year of *professional* experience
 
 # ── TITLE ──
 TITLE_WANT = re.compile(
@@ -103,18 +103,19 @@ def is_us(location):
 
 # ── YEARS OF EXPERIENCE ──
 YEARS = re.compile(
-    r"(\d{1,2})\s*\+?\s*(?:(?:-|–|to|or more)\s*\d{0,2}\s*\+?\s*)?years?(?:'|’)?\b[^.\n]{0,80}?\b"
+    r"\(?(\d{1,2})\s*\+?\s*(?:(?:-|–|to|or more)\s*\d{0,2}\s*\+?\s*)?\)?\s*years?(?:'|’)?\b[^.\n]{0,80}?\b"
     r"(experience|exp\b|industry|professional|working|software|engineering|development)",
     re.I,
 )
 
 
-PREFERRED_SECTION = re.compile(r"preferred qualifications|preferred skills|nice[- ]to[- ]haves?|bonus points|pluses:", re.I)
+# "...even if you don't meet all of the preferred qualifications" is not the section heading.
+PREFERRED_SECTION = re.compile(r"(?<!the )preferred qualifications|preferred skills|nice[- ]to[- ]haves?|bonus points|pluses:", re.I)
 PLUS_YEARS = re.compile(r"(\d{1,2})\s*\+\s*years?\b", re.I)
 WORD_NUMS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10}
 NOT_A_REQUIREMENT = re.compile(
     r"holiday|per (calendar )?year|rotation|founded|history|innovat|in business|\bago\b|"
-    r"we'?ve been|we have been|for (more|over) than|more than \d+ years|over \d+ years|company",
+    r"we'?ve been|we have been|for (more|over) than|more than \d+ years|over \d+ years|company|every \d+ years|thereafter",
     re.I,
 )
 
@@ -126,9 +127,24 @@ def _words_to_digits(text):
                   lambda m: str(WORD_NUMS[m.group(1).lower()]), text, flags=re.I)
 
 
+# Experience that has to come from a real job, not internships or projects.
+PROFESSIONAL = re.compile(
+    r"professional|industry|full[- ]time|post[- ]?grad|after graduat|non[- ]?internship|commercial|"
+    r"(excluding|not including|does not include|other than) internships?|internships? (do not|don'?t|will not|won'?t) count|"
+    r"\bpaid\b|work(ing)? experience|in a production",
+    re.I,
+)
+COUNTS_INTERNSHIPS = re.compile(r"including (relevant )?internships?|internships?,? (research|projects|or)|through internships?", re.I)
+
+
 def years_required(text):
     """The main years-of-experience requirement, read the way Abi (with a Master's) would."""
-    found = []
+    return experience_needed(text)[0]
+
+
+def experience_needed(text):
+    """(most years asked for, the most *professional* years asked for)."""
+    found, professional = [], []
     # Only the must-haves count: stop at the "preferred / nice to have" section.
     required = PREFERRED_SECTION.split(_words_to_digits(text or ""))[0]
     for sentence in re.split(r"(?<=[.;!?])\s+|\n+", required):
@@ -145,6 +161,8 @@ def years_required(text):
             after = [m for m in matches if m.start() > master.start()]
             if after:
                 found.append(int(after[0].group(1)))
+                if PROFESSIONAL.search(sentence) and not COUNTS_INTERNSHIPS.search(sentence):
+                    professional.append(found[-1])
                 continue
         for m in matches:
             window = sentence[max(0, m.start() - 40): m.end() + 40]
@@ -154,7 +172,9 @@ def years_required(text):
             if re.search(r"(degree|bachelor'?s?)[^.]{0,40}\bor\b\s*$", sentence[:m.start()], re.I):
                 continue
             found.append(int(m.group(1)))
-    return max(found) if found else None
+            if PROFESSIONAL.search(sentence) and not COUNTS_INTERNSHIPS.search(sentence):
+                professional.append(found[-1])
+    return (max(found) if found else None), (max(professional) if professional else None)
 
 
 # Signs of an experienced hire even when no number of years is given.
@@ -193,12 +213,52 @@ YES_SPONSOR = re.compile(
 )
 
 
+# "Visa Sponsorship through PayPal is not available", "will not consider candidates who require
+# sponsorship": any sentence about sponsorship with a no in it, unless it's a yes or a maybe.
+NEGATIVE = re.compile(r"\b(not|no|unable|cannot|can'?t|won'?t|without|ineligible|never)\b|n'?t\b", re.I)
+NOT_A_NO = re.compile(r"not guaranteed|whether or not|regardless|no matter|not required to disclose", re.I)
+
+
+def sentences(text):
+    # "U.S. citizen" must not be cut into two sentences at "U.S."
+    text = re.sub(r"\bU\.S\.(A\.)?", "US", text or "", flags=re.I)
+    return re.split(r"(?<=[.;!?])\s+|\n+|\s+[-•·]\s+", text)
+
+
 def sponsorship(text):
     if NO_SPONSOR.search(text or ""):
         return "no"
-    if YES_SPONSOR.search(text or ""):
-        return "yes"
-    return "unknown"
+    yes = False
+    for s in sentences(text):
+        if not re.search(r"sponsor", s, re.I):
+            continue
+        if YES_SPONSOR.search(s):
+            yes = True
+        elif NEGATIVE.search(s) and not NOT_A_NO.search(s):
+            return "no"
+    return "yes" if yes else "unknown"
+
+
+CLEARANCE = re.compile(
+    r"(security|secret|top[- ]secret|\bts\b|dod|government|federal|customer|public trust|active|interim)\s+(security\s+)?clearance|"
+    r"(obtain|maintain|hold|possess|eligib\w*)\s+(for\s+)?(an?\s+|the\s+)?(\w+\s+){0,3}clearance|"
+    r"clearance\s+(is\s+|will be\s+)?required|ts/sci|public trust|polygraph",
+    re.I,
+)
+NO_CLEARANCE = re.compile(r"no (security )?clearance|clearance (is )?not (required|needed)|not require (a )?(security )?clearance", re.I)
+CITIZEN = re.compile(r"u\.?s\.? citizen|united states citizen|\bu\.?s\.? persons?\b|green card|permanent residen|\bitar\b|export control", re.I)
+REQUIRED = re.compile(r"\bmust\b|requir|\bonly\b|eligib|\bneed|necessary|condition of|limited to|restricted to", re.I)
+EEO = re.compile(r"regardless of|without regard|discriminat|citizenship status|equal (employment )?opportunity", re.I)
+
+
+def work_permit_block(text):
+    """Why Abi can't take the job even if they sponsor: clearance or citizens / green card only."""
+    for s in sentences(text):
+        if CLEARANCE.search(s) and not NO_CLEARANCE.search(s):
+            return "needs a security clearance"
+        if CITIZEN.search(s) and REQUIRED.search(s) and not EEO.search(s):
+            return "US citizens / green card holders only"
+    return None
 
 
 # ── STAFFING / FAKE POSTERS ──
@@ -243,7 +303,7 @@ def evaluate(j, now=None):
     """Returns (keep, reason). Fills j['years'] and j['sponsorship'] for the dashboard."""
     now = now or datetime.now(timezone.utc)
     text = f"{j['title']}\n{j['description']}"
-    j["years"] = years_required(j["description"])
+    j["years"], pro_years = experience_needed(j["description"])
     j["sponsorship"] = sponsorship(text)
 
     # Only when there's no date at all (iCIMS) or Workday's vague "Posted Yesterday" do we
@@ -262,8 +322,10 @@ def evaluate(j, now=None):
         or (None if is_us(j["location"]) else "not in the US")
         or check_fake(j["company"], text)
         or ("defense company (usually US citizens only)" if CITIZEN_ONLY_COMPANIES.search(j["company"]) else None)
+        or work_permit_block(text)
         or ("says no sponsorship" if j["sponsorship"] == "no" else None)
         or (f"needs {j['years']}+ years" if j["years"] and j["years"] > MAX_YEARS else None)
+        or (f"needs {pro_years}+ year of professional experience (internships don't count)" if pro_years else None)
         or ("description asks for an experienced hire"
             if not EARLY_TITLE.search(j["title"]) and asks_for_experienced(j["description"]) else None)
     )

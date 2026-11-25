@@ -698,6 +698,7 @@ ashby watney
 ashby wealth-com
 ashby wealthsimple
 ashby weave
+ashby webAI
 ashby webai
 ashby webfx
 ashby westmag
@@ -738,6 +739,7 @@ gh 8451
 gh 9thwayinsignia
 gh a3c41b8b71eff8c4
 gh abacusinsights
+gh abilitypath
 gh absolicsinc
 gh accenturefederalservices
 gh accuweather
@@ -774,6 +776,7 @@ gh amca
 gh amendconsulting
 gh americaninstitutesforresearch
 gh amperesand
+gh analyticservicesinc
 gh anaplan
 gh andurilindustries
 gh anthropic
@@ -1306,6 +1309,7 @@ gh phoenixcontact
 gh piaggiofastforward
 gh picoquantitativetrading
 gh pingidentity
+gh pitchbookdata
 gh planetlabs
 gh planetscale
 gh plscareers
@@ -2968,6 +2972,7 @@ wd bcbsaz|wd1|bcbsazcareers
 wd bcbsks|wd1|External
 wd bcbsla|wd1|Generation_Blue
 wd bcbsla|wd1|external
+wd bcbsma|wd5|bcbsma
 wd bcbsri|wd1|BCBSRICareers
 wd bcbst|wd1|External
 wd bcbst|wd1|external
@@ -3414,6 +3419,7 @@ wd generalmotors|wd5|en-CA
 wd genesys|wd1|2_genesys_jobs
 wd genesys|wd1|Genesys
 wd genevausa|wd5|careersatgeneva
+wd genpact|wd108|external_careers
 wd genpt|wd1|Careers
 wd gentex|wd5|Gentex
 wd gevernova|wd5|only_confidential_executive_recruiting
@@ -3869,6 +3875,7 @@ wd northeastern|wd1|careers
 wd northmark|wd108|nms
 wd northwesternmutual|wd5|corporate-careers
 wd northwest|wd1|Northwest_Careers
+wd northwest|wd1|northwest_careers
 wd novanta|wd5|Novanta-Careers
 wd novartis|wd3|Novartis_Careers
 wd novartis|wd3|novartis_careers
@@ -4045,6 +4052,7 @@ wd resmed|wd3|ResMed_External_Careers
 wd resmed|wd3|resmed_external_careers
 wd resolvetech|wd1|rts
 wd restauranttechnologies|wd5|RT
+wd resurgent|wd1|resurgent
 wd revantage|wd1|Revantage
 wd revvity|wd103|External
 wd rfcuny|wd108|RFCUNY
@@ -4080,6 +4088,7 @@ wd rxo|wd501|rxojobs
 wd ryancompanies|wd5|ryancompanies
 wd ryansg|wd5|Ryan_Specialty_Career_Site
 wd ryan|wd1|RyanCareers
+wd ryan|wd1|ryancareers
 wd ryder|wd5|RyderCareers
 wd ryder|wd5|rydercareers
 wd saabusa|wd1|saab_careers
@@ -4441,6 +4450,7 @@ wd wk|wd3|External
 wd wmeimg|wd1|WME
 wd wmg|wd1|WMGUS
 wd wonder|wd1|WG
+wd wonder|wd1|wg
 wd woodmac|wd3|woodmaccareers
 wd woodward|wd5|woodward
 wd workday|wd5|Workday_Early_Career
@@ -4642,6 +4652,7 @@ workable openworks-engineering
 workable optisigns-inc
 workable oxford-quantum-circuits-8
 workable palona
+workable panelmatic-inc
 workable paxton-access
 workable perryhomes
 workable persimmons-ai

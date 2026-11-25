@@ -51,7 +51,23 @@ SKILLS = {
     "E2E testing": r"cypress|selenium|playwright|end[- ]to[- ]end test", "Load testing": r"\bk6\b|load test|jmeter|locust",
     "Distributed systems": r"distributed systems?", "System design": r"system design", "Data structures & algorithms": r"data structures|algorithms|\bdsa\b",
     "Agile": r"\bagile\b|\bscrum\b",
+    # whole platforms a job can be built around
+    "SAP": r"\bsap\b|\babap\b|s/4 ?hana|\bhana\b", "Salesforce": r"salesforce|\bapex\b|lightning web component",
+    "ServiceNow": r"servicenow", "Mainframe/COBOL": r"mainframe|\bcobol\b|\bjcl\b|\bcics\b|\bz/os\b",
+    "Oracle EBS/PeopleSoft": r"peoplesoft|oracle (ebs|e-business|fusion)|pl/sql",
+    "Microsoft Dynamics": r"dynamics 365|\bd365\b|dynamics crm", "Power BI/Tableau/Qlik": r"power ?bi\b|tableau|qlik",
+    "Pega": r"\bpega(systems)?\b", "Guidewire": r"guidewire", "MuleSoft": r"mulesoft",
+    "Low-code platforms": r"outsystems|appian|mendix|power (apps|automate|platform)",
+    "Unity/Unreal": r"\bunity ?3d\b|unity (engine|developer)|unreal engine", "MATLAB": r"\bmatlab\b",
+    "Embedded/RTOS": r"\brtos\b|microcontroller|bare[- ]metal", "Verilog/VHDL": r"verilog|vhdl",
+    "ROS": r"\bros ?2?\b(?=\s|,)", "Flutter/Dart": r"\bflutter\b", "Perl": r"\bperl\b",
 }
+# A job built around one of these (in the title, or all over the post) needs that platform;
+# general skills on a resume don't make up for it.
+PLATFORMS = {"SAP", "Salesforce", "ServiceNow", "Mainframe/COBOL", "Oracle EBS/PeopleSoft", "Microsoft Dynamics",
+             "Power BI/Tableau/Qlik", "Pega", "Guidewire", "MuleSoft", "Low-code platforms", "Unity/Unreal",
+             "MATLAB", "Embedded/RTOS", "Verilog/VHDL", "ROS", "Flutter/Dart", "Perl"}
+# Missing a main language (C#, Angular, Swift...) only lowers the score: those jobs are still worth a look.
 COMPILED = {k: re.compile(v, re.I) for k, v in SKILLS.items()}
 
 # Each resume is tailored to one kind of role, so the job title picks the resume.
@@ -101,6 +117,23 @@ def resume_skills():
     return _resumes
 
 
+def weight(skill, title, text):
+    # Skills the post keeps coming back to (or names in the title) matter more than a passing mention.
+    rx = COMPILED[skill]
+    return min(len(rx.findall(text)), 3) + (2 if rx.search(title) else 0) or 1
+
+
+def core_gap(job):
+    """The platform a job is built around, when none of Abi's resumes have it (e.g. SAP)."""
+    have = set().union(*resume_skills().values())
+    title, text = job["title"], job.get("description") or ""
+    for skill in sorted(PLATFORMS - have):
+        rx = COMPILED[skill]
+        if rx.search(title) or len(rx.findall(text)) >= 3:
+            return skill
+    return None
+
+
 def match(job):
     """Fills job['match'] with the best resume, a 0-100 score, and matched / missing skills."""
     wanted = skills_in(f"{job['title']}\n{job.get('description', '')}")
@@ -119,12 +152,14 @@ def match(job):
     text = f"{job['title']}\n{job.get('description', '')}"
     wanted -= either_or_covered(text, resumes[best])
     have = wanted & resumes[best]
+    w = {k: weight(k, job["title"], text) for k in wanted}
     job["match"] = {
-        "score": round(100 * len(have) / len(wanted)),
+        "score": round(100 * sum(w[k] for k in have) / sum(w.values())),
         "best": best,
         "matched": sorted(have),
         # On another resume of yours: worth swapping in. Not on any: a real gap.
         "on_other_resume": sorted((wanted - have) & anywhere),
-        "missing": sorted(wanted - anywhere),
+        "missing": sorted(wanted - anywhere, key=lambda k: -w[k]),
+        "core_gap": core_gap(job),
     }
     return job["match"]
