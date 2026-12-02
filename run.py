@@ -48,7 +48,7 @@ def open_db():
         posted_at text, first_seen text, last_seen text, years int, sponsorship text,
         keep int, reason text, status text default 'new', description text)""")
     db.execute("create table if not exists runs (started text, finished text, boards int, failed int, jobs_read int, kept int)")
-    for col in ("match", "real_posted", "date_check", "notified", "ai"):
+    for col in ("match", "real_posted", "date_check", "notified", "ai", "shown"):
         try:
             db.execute(f"alter table jobs add column {col} text")
         except sqlite3.OperationalError:
@@ -64,9 +64,10 @@ def title_ok(t):
 source_secs = Counter()
 
 
-LANES = {"workday": 10, "workable": 2, "other": 24}
+# Workday answers "too many requests" (and even stops resolving) when asked too fast.
+LANES = {"workday": 5, "workable": 2, "other": 24}
 # A slow lane gives up on the boards it hasn't reached after this long; they're read next run.
-LANE_BUDGET_SECS = 25 * 60
+LANE_BUDGET_SECS = 45 * 60
 RUN_START = time.time()
 
 
@@ -374,6 +375,8 @@ def main():
             strong.append(j)
             db.execute("update jobs set notified='1' where key=?", (j["key"],))
     notify(strong)
+    # The dashboard shows only this final list, so it never sees a run's half-checked jobs.
+    db.executemany("update jobs set shown=? where key=?", [(now_s, j["key"]) for j in kept])
     db.execute("insert into runs values (?,?,?,?,?,?)",
                (now_s, datetime.now(timezone.utc).isoformat(), len(companies), failed, total, len(kept)))
     db.commit()

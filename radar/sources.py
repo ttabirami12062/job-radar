@@ -15,7 +15,7 @@ UA = {"User-Agent": "Mozilla/5.0 (job-radar personal job search)"}
 
 
 # Workday rate-limits hard (HTTP 429) when many companies are asked at once.
-WORKDAY_SLOTS = threading.Semaphore(10)
+WORKDAY_SLOTS = threading.Semaphore(5)
 WORKABLE_SLOTS = threading.Semaphore(2)
 
 
@@ -32,7 +32,9 @@ def get_json(url, body=None, timeout=20, headers=None):
         except urllib.error.HTTPError as e:
             if e.code != 429 or attempt == 3:
                 raise
-            time.sleep(2 ** (attempt + 1))
+            # Wait as long as the site asks (capped), else 4s, 8s, 16s.
+            wait = e.headers.get("Retry-After") if e.headers else None
+            time.sleep(min(int(wait), 60) if wait and wait.isdigit() else 2 ** (attempt + 2))
 
 
 def parse_time(s):
@@ -113,7 +115,8 @@ def ashby(slug):
 
 
 # Workday ranks by relevance, not date, so page deeper (up to 100 results) for big employers.
-WORKDAY_SEARCHES = ["software", "machine learning", "new grad"]
+# "new grad" titles almost always say software too, so two searches cover them.
+WORKDAY_SEARCHES = ["software", "machine learning"]
 WORKDAY_MAX_RESULTS = 100
 
 

@@ -30,7 +30,7 @@ def jobs():
         """select key, company, ats, title, location, url, posted_at, first_seen, years, sponsorship,
                   status, match, date_check, ai, length(description) as desc_len
            from jobs
-           where (keep=1 and last_seen >= ?) or status in ('applied', 'hidden', 'saved')""",
+           where (keep=1 and shown = ?) or status in ('applied', 'hidden', 'saved')""",
         (last["started"] if last else "",),
     ).fetchall()
     out = []
