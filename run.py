@@ -64,7 +64,19 @@ def title_ok(t):
 source_secs = Counter()
 
 
+LANES = {"workday": 10, "workable": 2, "other": 24}
+# A slow lane gives up on the boards it hasn't reached after this long; they're read next run.
+LANE_BUDGET_SECS = 25 * 60
+RUN_START = time.time()
+
+
+def lane_of(ats):
+    return {"workday": "workday", "workday_site": "workday", "workable": "workable"}.get(ats, "other")
+
+
 def fetch(ats, slug, list_texts):
+    if lane_of(ats) != "other" and time.time() - RUN_START > LANE_BUDGET_SECS:
+        raise TimeoutError(f"skipped: {ats} still busy after {LANE_BUDGET_SECS // 60} min")
     t = time.time()
     try:
         return _fetch(ats, slug, list_texts)
@@ -131,6 +143,7 @@ def refresh_seeds(list_texts):
 
 
 ALERT_SCORE = 80
+DATE_REASON = re.compile(r"older than|no date")
 
 
 def ai_second_opinion(db, kept, reasons):
@@ -212,10 +225,16 @@ def main():
     # Real post dates of every job read straight from a company board, so a list or LinkedIn
     # copy of the same job can borrow the company's date.
     board_dates = {}
+    # Why the company's own post of a job was dropped (5+ years, no sponsorship...). Lists carry no
+    # description, so their copy of the same job gets the same verdict.
+    board_verdict = {}
 
     print(f"Checking {len(companies)} company job boards...")
-    with ThreadPoolExecutor(max_workers=24) as pool:
-        futures = {pool.submit(fetch, ats, slug, list_texts): (ats, slug) for ats, slug in companies}
+    # Rate-limited sources get their own lanes, so waiting on Workday or Workable never
+    # holds up Greenhouse, Ashby and the rest.
+    pools = {lane: ThreadPoolExecutor(max_workers=size) for lane, size in LANES.items()}
+    with pools["workday"], pools["workable"], pools["other"]:
+        futures = {pools[lane_of(ats)].submit(fetch, ats, slug, list_texts): (ats, slug) for ats, slug in companies}
         for n, fut in enumerate(as_completed(futures), 1):
             ats, slug = futures[fut]
             try:
@@ -247,6 +266,10 @@ def main():
                 status = row[1] if row else "new"
                 # Judged against the time this board was read, so a long run can't shift the 24h window.
                 keep, reason = filters.evaluate(j, datetime.now(timezone.utc))
+                if j["ats"] not in ("list", "linkedin") and reason and not DATE_REASON.search(reason):
+                    board_verdict[same_job(j)] = reason
+                    if same_link(j):
+                        board_verdict[same_link(j)] = reason
                 reasons[reason or "KEPT"] += 1
                 db.execute(
                     """insert into jobs (key, company, ats, title, location, url, posted_at, first_seen, last_seen,
@@ -269,6 +292,16 @@ def main():
 
     # Lists and LinkedIn show when *they* found a job, so look up its real date at the source.
     to_check = []
+    still = []
+    for j in kept:
+        verdict = board_verdict.get(same_job(j)) or board_verdict.get(same_link(j))
+        if j["ats"] in ("list", "linkedin") and verdict:
+            reasons["company's own post says no"] += 1
+            reasons["KEPT"] -= 1
+            db.execute("update jobs set keep=0, reason=? where key=?", (f"company's own post: {verdict}", j["key"]))
+        else:
+            still.append(j)
+    kept = still
     for j in kept:
         if j["ats"] not in ("list", "linkedin"):
             j["date_check"] = f"date from {j['ats']}"
@@ -287,8 +320,17 @@ def main():
         for j, (real, how) in zip(to_check, pool.map(verify.real_date, to_check)):
             j["real_posted"] = real.isoformat() if real else None
             j["date_check"] = how if real else f"not verified: {how}"
+            if j.get("description"):
+                ok, why = filters.content_ok(j)
+                if not ok:
+                    j["dropped"] = f"company's own post: {why}"
     still = []
     for j in kept:
+        if j.get("dropped"):
+            reasons["company's own post says no"] += 1
+            reasons["KEPT"] -= 1
+            db.execute("update jobs set keep=0, reason=?, description=? where key=?", (j["dropped"], j["description"], j["key"]))
+            continue
         if j.get("real_posted"):
             age_h = (now - datetime.fromisoformat(j["real_posted"])).total_seconds() / 3600
             if age_h > filters.MAX_AGE_HOURS:
@@ -299,8 +341,9 @@ def main():
                            (reason, j["real_posted"], j["date_check"], j["key"]))
                 continue
             j["posted_at"] = j["real_posted"]
-        db.execute("update jobs set real_posted=?, date_check=?, posted_at=coalesce(?, posted_at) where key=?",
-                   (j.get("real_posted"), j["date_check"], j.get("real_posted"), j["key"]))
+        db.execute("update jobs set real_posted=?, date_check=?, posted_at=coalesce(?, posted_at), "
+                   "description=coalesce(nullif(?, ''), description) where key=?",
+                   (j.get("real_posted"), j["date_check"], j.get("real_posted"), j.get("description") or "", j["key"]))
         still.append(j)
     kept = still
     db.commit()

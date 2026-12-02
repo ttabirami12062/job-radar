@@ -112,6 +112,8 @@ YEARS = re.compile(
 # "...even if you don't meet all of the preferred qualifications" is not the section heading.
 PREFERRED_SECTION = re.compile(r"(?<!the )preferred qualifications|preferred skills|nice[- ]to[- ]haves?|bonus points|pluses:", re.I)
 PLUS_YEARS = re.compile(r"(\d{1,2})\s*\+\s*years?\b", re.I)
+# A bullet that starts with the number: "3–7 years in one of the following: ..."
+LEAD_YEARS = re.compile(r"^[\s\-•·*]*(?:at least |minimum (?:of )?)?(\d{1,2})\s*\+?\s*(?:(?:-|–|to)\s*\d{1,2}\s*\+?\s*)?years?\b(?!\s+(old|ago))", re.I)
 WORD_NUMS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10}
 NOT_A_REQUIREMENT = re.compile(
     r"holiday|per (calendar )?year|rotation|founded|history|innovat|in business|\bago\b|"
@@ -148,11 +150,16 @@ def experience_needed(text):
     # Only the must-haves count: stop at the "preferred / nice to have" section.
     required = PREFERRED_SECTION.split(_words_to_digits(text or ""))[0]
     for sentence in re.split(r"(?<=[.;!?])\s+|\n+", required):
-        if re.search(r"\bprefer|nice to have|\bbonus\b|\ba plus\b|\bideally\b", sentence, re.I):
+        if re.search(r"\bpreferred\b|nice to have|\bbonus\b|\ba plus\b|\bis an? (big )?plus\b", sentence, re.I):
             continue
-        # "5+ years supporting X" is a requirement even without the word "experience".
+        # "Ideally / preferably 3+ years" is optional, but "5+ years, ideally in a startup" is not:
+        # only the part of the sentence after "ideally" is the wish.
+        soft = re.search(r"\b(ideally|preferably|prefer)\b", sentence, re.I)
+        if soft:
+            sentence = sentence[:soft.start()]
+        # "5+ years supporting X" / "3-7 years in banking" is a requirement even without the word "experience".
         matches = [m for m in list(YEARS.finditer(sentence)) + list(PLUS_YEARS.finditer(sentence))
-                   if 0 < int(m.group(1)) <= 15]
+                   + list(LEAD_YEARS.finditer(sentence)) if 0 < int(m.group(1)) <= 15]
         if not matches:
             continue
         # "Bachelor's with 3+ years, or Master's with 2+ years": the Master's number applies.
@@ -302,9 +309,7 @@ def check_fake(company, text):
 def evaluate(j, now=None):
     """Returns (keep, reason). Fills j['years'] and j['sponsorship'] for the dashboard."""
     now = now or datetime.now(timezone.utc)
-    text = f"{j['title']}\n{j['description']}"
-    j["years"], pro_years = experience_needed(j["description"])
-    j["sponsorship"] = sponsorship(text)
+    j["years"], j["sponsorship"] = None, "unknown"
 
     # Only when there's no date at all (iCIMS) or Workday's vague "Posted Yesterday" do we
     # fall back to when we first saw the job, and never on a board's very first check.
@@ -317,6 +322,14 @@ def evaluate(j, now=None):
     if not (posted_ok or seen_ok):
         return False, "older than 24h" if j.get("posted_at") else "no date (first check)"
 
+    return content_ok(j)
+
+
+def content_ok(j):
+    """Every check except the date: title, place, real company, sponsorship, level."""
+    text = f"{j['title']}\n{j['description']}"
+    j["years"], pro_years = experience_needed(j["description"])
+    j["sponsorship"] = sponsorship(text)
     reason = (
         check_title(j["title"])
         or (None if is_us(j["location"]) else "not in the US")
