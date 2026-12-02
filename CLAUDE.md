@@ -21,6 +21,9 @@ Seeds in `data/seed_slugs.txt` (~4,700): gh, lever, ashby, wd (tenant|wdN|site),
 - Order: newest first. "Posted Today" sources (Workday etc.) use the time we first saw the job, never the time of the latest run.
 
 ## Be polite to sites
+- The dashboard shows only the last *finished* run (`jobs.shown` = that run's start time); a run in progress re-marks list jobs as keep=1 before checking them, so never show `keep=1` rows directly.
+- Workday rate-limits by IP (429s, then DNS failures): 5 at a time, 2 searches, own lane with a 45-min budget. Workable has its own lane of 2. Don't run back-to-back full runs.
+- List/LinkedIn jobs inherit the verdict of the company's own post, and the date check fetches that post's description so all checks run on it.
 Jobright job pages sit behind a bot check: never open them. Workday and Workable rate-limit (semaphores in sources.py; Workable uses the public widget feed). Avoid back-to-back full runs while testing.
 
 ## Private, never commit
