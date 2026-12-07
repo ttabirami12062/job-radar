@@ -27,7 +27,9 @@ TITLE_SKIP = re.compile(
     r"\b(s|l|p)?mts\b|member of technical staff|researcher|research scientist|professor|"
     r"neuro|clinical|nurse|financial|accountant|technical writer|\bhubspot|salesforce developer|"
     r"coordinator|key holder|cashier|retail|\bstore\b|\bts\b|mid[- ]?level|expert|devops|"
-    r"tester|\bqa\b|quality assurance|\bemb\b|\bcno\b|power platform|consultant|customer success",
+    r"tester|\bqa\b|quality assurance|\bemb\b|\bcno\b|power platform|consultant|customer success|"
+    r"\bgame|\bvr\b|\bar/vr\b|\bxr\b|quantitative|\bquant\b|trading|security|diagnostic|controls engineer|"
+    r"\b20(2[8-9]|3\d)\b",
     re.I,
 )
 
@@ -144,6 +146,24 @@ def years_required(text):
     return experience_needed(text)[0]
 
 
+def preferred_years(text):
+    """Most years asked for as a 'preferred' / nice-to-have (ignored for new grad titles)."""
+    text = _words_to_digits(text or "")
+    parts = PREFERRED_SECTION.split(text)
+    wished = parts[1:] + [s for s in re.split(r"(?<=[.;!?])\s+|\n+", parts[0])
+                          if re.search(r"\bpreferred\b|nice to have|\bbonus\b|\ba plus\b|\bis an? (big )?plus\b|\bideally\b|\bpreferably\b", s, re.I)]
+    best = 0
+    for chunk in wished:
+        for sentence in re.split(r"(?<=[.;!?])\s+|\n+", chunk):
+            for m in list(YEARS.finditer(sentence)) + list(PLUS_YEARS.finditer(sentence)) + list(LEAD_YEARS.finditer(sentence)):
+                n = int(m.group(1))
+                window = sentence[max(0, m.start() - 40): m.end() + 40]
+                # "3-4+ years of healthcare experience" is a domain wish, not software level.
+                if 0 < n <= 15 and not NOT_A_REQUIREMENT.search(window) and not re.search(r"healthcare|clinical|domain|industry knowledge of", window, re.I):
+                    best = max(best, n)
+    return best
+
+
 def experience_needed(text):
     """(most years asked for, the most *professional* years asked for)."""
     found, professional = [], []
@@ -188,15 +208,75 @@ def experience_needed(text):
 SENIOR_IN_TEXT = re.compile(
     r"(seeking|looking for|hiring|searching for)\s+(a|an)\s+[^.\n]{0,50}?\b(senior|staff|principal|lead|mid[- ]level|experienced|seasoned)\b|"
     r"(proven|demonstrated) track record|extensive (professional |industry |hands-on )?experience|\bseasoned\b|"
-    r"deep expertise|significant (professional |industry )?experience",
+    r"deep expertise|significant (professional |industry )?experience|"
+    # Experience described in words: "you've shipped ML features to production and owned them",
+    # "you operate production EKS services confidently", "track record of ...".
+    r"you'?ve (built|shipped|written|designed|owned|operated|scaled|led|deployed|run)\b[^.\n]{0,90}\b(production|at scale|after launch|in the wild)|"
+    r"you('re| are)? (design and ship|operate|own|run)\b[^.\n]{0,60}\bproduction|"
+    r"production[^.\n]{0,40}\bconfidently|\btrack record of",
     re.I,
 )
+
+# Base pay that starts this high is almost always for experienced hires.
+SALARY = re.compile(r"\$\s?(\d{2,3}),?(\d{3})\b|\$\s?(\d{2,3})\s?k\b", re.I)
+HIGH_PAY_FLOOR = 180_000
+
+
+def pay_floor(text):
+    """Lowest base salary mentioned in a pay range, or None."""
+    for m in SALARY.finditer(text or ""):
+        after = text[m.end(): m.end() + 30]
+        if not re.match(r"\s*(-|–|to)\s*\$?\s?\d", after):
+            continue  # only the start of a range like "$180,000 - $250,000"
+        n = int(m.group(1) + m.group(2)) if m.group(1) else int(m.group(3)) * 1000
+        if 30_000 <= n <= 1_000_000:
+            return n
+    return None
+
+
+# ── GRADUATION YEAR (Abi finished her M.S. in May 2026) ──
+GRADUATED = (2026, 6)
+MONTHS = {m: i + 1 for i, m in enumerate(
+    "jan feb mar apr may jun jul aug sep oct nov dec".split())}
+GRAD_WINDOW = re.compile(
+    r"graduat\w*\s+(?:between|from|in|during)\s+(?:the\s+)?(?:(?P<mon>[a-z]{3})[a-z]*\.?\s+|(?:spring|summer|fall|winter)\s+)?(?P<year>20\d\d)",
+    re.I,
+)
+STILL_STUDENT = re.compile(r"(must be|currently|actively) (pursuing|enrolled)|enrolled in an? [^.\n]{0,30}(degree|program)|returning to school", re.I)
+RECENT_GRAD_OK = re.compile(r"recent(ly)? grad|graduated (within|in the (last|past))|or (have )?graduated", re.I)
+
+
+def grad_year_block(text):
+    """Roles only for students still in school, or for a later graduating class."""
+    if RECENT_GRAD_OK.search(text or ""):
+        return None
+    for m in GRAD_WINDOW.finditer(text or ""):
+        mon = MONTHS.get((m.group("mon") or "").lower()[:3], 1)
+        if (int(m.group("year")), mon) > GRADUATED:
+            return f"for students graduating {m.group(0).split(None, 1)[1]} (you graduated May 2026)"
+    for s in sentences(text):
+        if STILL_STUDENT.search(s) and not re.search(r"\bor\b[^.\n]{0,40}(degree|graduat)", s, re.I):
+            return "only for current students"
+    return None
 NEGATED = re.compile(r"^[^.\n]{0,60}\b(not|isn'?t|aren'?t)\s+(required|necessary|expected|needed|a must)", re.I)
 
 
 def asks_for_experienced(text):
     # "Deep expertise ... is not required" is the opposite of asking for it.
-    return any(not NEGATED.search(text[m.end():]) for m in SENIOR_IN_TEXT.finditer(text or ""))
+    text = text or ""
+    for m in SENIOR_IN_TEXT.finditer(text):
+        if NEGATED.search(text[m.end():]):
+            continue
+        # "You've built an app during school / in an internship" is fine for a new grad.
+        start = max(text.rfind(".", 0, m.start()), text.rfind("\n", 0, m.start())) + 1
+        end = min([i for i in (text.find(".", m.end()), text.find("\n", m.end())) if i >= 0] or [len(text)])
+        if SCHOOL_WORK.search(text[start:end]):
+            continue
+        return True
+    return False
+
+
+SCHOOL_WORK = re.compile(r"school|coursework|class project|personal project|side project|internship|research|hackathon|university|academic", re.I)
 
 
 EARLY_TITLE = re.compile(r"new grad|graduate|early career|entry|junior|\bjr\b|associate|\b(i|1)\b|university|campus", re.I)
@@ -292,7 +372,7 @@ CITIZEN_ONLY_COMPANIES = re.compile(
     r"booz allen|\bcaci\b|peraton|parsons|\bsmx\b|anduril|spacex|naval nuclear|mantech|\bmitre\b|"
     r"sandia|los alamos|lawrence livermore|huntington ingalls|keylogic|american systems|b/core|"
     r"wyetech|woodsong|altron|ita international|bluestaq|noblis|\bgdit\b|textron|sierra nevada|"
-    r"shield ai|palantir usg|jacobs|amentum|\bkbr\b|\bv2x\b|chenega|\bicf\b|aerovironment|\bav\b",
+    r"shield ai|^shield$|palantir usg|jacobs|amentum|\bkbr\b|\bv2x\b|chenega|\bicf\b|aerovironment|\bav\b",
     re.I,
 )
 
@@ -325,9 +405,23 @@ def evaluate(j, now=None):
     return content_ok(j)
 
 
+def experienced_hire(text):
+    """For titles that don't say new grad / junior: signs they really want experience."""
+    wish = preferred_years(text)
+    if wish >= 3:
+        return f"prefers {wish}+ years (title isn't new grad / junior)"
+    if asks_for_experienced(text):
+        return "description asks for an experienced hire"
+    floor = pay_floor(text)
+    if floor and floor >= HIGH_PAY_FLOOR:
+        return f"pay starts at ${floor // 1000}k (experienced-hire range)"
+    return None
+
+
 def content_ok(j):
     """Every check except the date: title, place, real company, sponsorship, level."""
     text = f"{j['title']}\n{j['description']}"
+    early = EARLY_TITLE.search(j["title"])
     j["years"], pro_years = experience_needed(j["description"])
     j["sponsorship"] = sponsorship(text)
     reason = (
@@ -339,7 +433,7 @@ def content_ok(j):
         or ("says no sponsorship" if j["sponsorship"] == "no" else None)
         or (f"needs {j['years']}+ years" if j["years"] and j["years"] > MAX_YEARS else None)
         or (f"needs {pro_years}+ year of professional experience (internships don't count)" if pro_years else None)
-        or ("description asks for an experienced hire"
-            if not EARLY_TITLE.search(j["title"]) and asks_for_experienced(j["description"]) else None)
+        or grad_year_block(j["description"])
+        or (None if early else experienced_hire(j["description"]))
     )
     return (reason is None), reason
