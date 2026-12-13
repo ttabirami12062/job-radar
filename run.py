@@ -11,6 +11,7 @@ import json
 import os
 import sqlite3
 import sys
+import threading
 import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -102,12 +103,14 @@ def _prefetched():
 
 
 PREFETCHED = None
+_PREFETCH_LOCK = threading.Lock()
 
 
 def _fetch(ats, slug, list_texts):
     global PREFETCHED
-    if PREFETCHED is None:
-        PREFETCHED = _prefetched()
+    with _PREFETCH_LOCK:  # many threads start at once; load the saved results only once
+        if PREFETCHED is None:
+            PREFETCHED = _prefetched()
     saved = PREFETCHED.get((ats, slug))
     if saved:
         if saved["error"]:

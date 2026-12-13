@@ -114,10 +114,7 @@ def ashby(slug):
     return out
 
 
-# Workday ranks by relevance, not date, so page deeper (up to 100 results) for big employers.
-# "new grad" titles almost always say software too, so two searches cover them.
-WORKDAY_SEARCHES = ["software", "machine learning"]
-WORKDAY_MAX_RESULTS = 100
+WORKDAY_MAX_RESULTS = 400  # newest first, so this only matters for very big employers
 
 
 def workday_posted(label, now):
@@ -144,15 +141,19 @@ def _workday(slug, title_ok=None, host=None, link_base=None):
     api = f"{base}/wday/cxs/{tenant}/{site}"
     now = datetime.now(timezone.utc)
     seen, out = set(), []
-    pages = []
-    for term in WORKDAY_SEARCHES:
-        offset = 0
-        while offset < WORKDAY_MAX_RESULTS:
-            d = get_json(f"{api}/jobs", {"appliedFacets": {}, "limit": 20, "offset": offset, "searchText": term})
-            pages.append(d)
-            offset += 20
-            if offset >= (d.get("total") or 0):
-                break
+    # With no search word Workday lists the newest jobs first (after a few pinned ones), so read
+    # pages only while they still hold jobs from the last 2 days: usually 1-2 requests per company
+    # instead of ~10, which keeps Workday from refusing us.
+    pages, offset = [], 0
+    while offset < WORKDAY_MAX_RESULTS:
+        d = get_json(f"{api}/jobs", {"appliedFacets": {}, "limit": 20, "offset": offset, "searchText": ""})
+        pages.append(d)
+        offset += 20
+        posts = d.get("jobPostings") or []
+        dates = [workday_posted(p.get("postedOn", ""), now) for p in posts]
+        recent = [t for t in dates if t is not None and now - t <= timedelta(days=2)]
+        if not posts or not recent or offset >= (d.get("total") or 0):
+            break
     for d in pages:
         for p in d.get("jobPostings", []):
             path = p.get("externalPath")
