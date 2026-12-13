@@ -1,0 +1,59 @@
+name: Collect jobs
+
+on:
+  schedule:
+    - cron: "17 */3 * * *"   # every 3 hours
+  workflow_dispatch:          # "Run workflow" button for a check right now
+
+concurrency:
+  group: collect
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.9"
+
+      # Memory between runs: when each job was first seen, and boards found on earlier runs.
+      - name: Keep the repo's board list
+        run: cp data/seed_slugs.txt "$RUNNER_TEMP/seeds.repo"
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            data/jobs.db
+            data/seed_slugs.txt
+          key: job-radar-${{ github.run_id }}
+          restore-keys: job-radar-
+      - name: Merge board lists
+        run: cat "$RUNNER_TEMP/seeds.repo" data/seed_slugs.txt | sort -u > "$RUNNER_TEMP/seeds" && mv "$RUNNER_TEMP/seeds" data/seed_slugs.txt
+
+      - name: Unpack resumes (private secret, never in the repo)
+        env:
+          RESUMES_TGZ_B64: ${{ secrets.RESUMES_TGZ_B64 }}
+        run: |
+          mkdir -p resumes
+          echo "$RESUMES_TGZ_B64" | base64 -d | tar xz -C resumes
+          ls resumes/tex | wc -l
+
+      - name: Find fresh jobs
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+        run: python -u run.py
+
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: |
+            data/jobs.db
+            data/seed_slugs.txt
+          key: job-radar-${{ github.run_id }}

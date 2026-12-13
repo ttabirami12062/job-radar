@@ -1,4 +1,4 @@
-data/jobs.db
+data/*.db
 data/last_run.txt
 data/fresh_jobs.json
 __pycache__/

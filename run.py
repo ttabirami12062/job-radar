@@ -16,7 +16,8 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from pathlib import Path
 
-from radar import ai_review, filters, lists, match, verify
+from radar import ai_review, cloud, filters, lists, match, verify
+from datetime import timedelta
 from radar.sources import COARSE, FETCHERS
 
 ROOT = Path(__file__).parent
@@ -187,7 +188,7 @@ def ai_second_opinion(db, kept, reasons):
 
 def notify(jobs):
     """Mac notification for new strong matches. Each job is announced once."""
-    if not jobs:
+    if not jobs or sys.platform != "darwin":
         return
     fit = lambda j: (j.get("ai") or {}).get("fit_score") or j["match"]["score"]
     top = sorted(jobs, key=lambda j: -fit(j))
@@ -220,6 +221,9 @@ def main():
     db = open_db()
     now = datetime.now(timezone.utc)
     now_s = now.isoformat()
+    # Forget jobs that left their boards days ago (keeps the database small); applied/saved/hidden stay.
+    db.execute("delete from jobs where status='new' and last_seen < ?", ((now - timedelta(days=4)).isoformat(),))
+    db.commit()
     start = time.time()
     reasons, kept, total, failed = Counter(), [], 0, 0
     seen_keys = set()
@@ -377,11 +381,18 @@ def main():
     notify(strong)
     # The dashboard shows only this final list, so it never sees a run's half-checked jobs.
     db.executemany("update jobs set shown=? where key=?", [(now_s, j["key"]) for j in kept])
-    db.execute("insert into runs values (?,?,?,?,?,?)",
-               (now_s, datetime.now(timezone.utc).isoformat(), len(companies), failed, total, len(kept)))
+    run_row = dict(started=now_s, finished=datetime.now(timezone.utc).isoformat(), boards=len(companies),
+                   failed=failed, jobs_read=total, kept=len(kept))
+    db.execute("insert into runs values (?,?,?,?,?,?)", tuple(run_row.values()))
     db.commit()
-    (DATA / "fresh_jobs.json").write_text(json.dumps(
-        [{k: v for k, v in j.items() if k not in ("description", "baseline")} for j in kept], indent=2))
+    public = [{k: v for k, v in j.items() if k not in ("description", "baseline")} for j in kept]
+    (DATA / "fresh_jobs.json").write_text(json.dumps(public, indent=2))
+    if cloud.enabled():
+        try:
+            cloud.publish(public, run_row)
+            print("Sent the job list to the phone page.")
+        except Exception as e:  # never lose a run because the upload failed
+            print(f"Could not send the job list to the phone page: {e}")
 
     print("\nTime spent per source (summed across parallel workers):",
           ", ".join(f"{a} {s / 60:.1f}m" for a, s in source_secs.most_common()))

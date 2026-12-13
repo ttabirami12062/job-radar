@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 
 
 MAX_AGE_HOURS = 24
-MAX_YEARS = 1  # SDE 1 / early career: 2+ years is out, and so is 1+ year of *professional* experience
+MAX_YEARS = 2  # Abi, 2026-12-12: 0-2 years is fine (professional or not); 3+ is out
 
 # ── TITLE ──
 TITLE_WANT = re.compile(
@@ -432,7 +432,7 @@ def content_ok(j):
         or work_permit_block(text)
         or ("says no sponsorship" if j["sponsorship"] == "no" else None)
         or (f"needs {j['years']}+ years" if j["years"] and j["years"] > MAX_YEARS else None)
-        or (f"needs {pro_years}+ year of professional experience (internships don't count)" if pro_years else None)
+        or (f"needs {pro_years}+ years of professional experience" if pro_years and pro_years > MAX_YEARS else None)
         or grad_year_block(j["description"])
         or (None if early else experienced_hire(j["description"]))
     )

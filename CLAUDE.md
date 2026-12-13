@@ -15,13 +15,13 @@ Seeds in `data/seed_slugs.txt` (~4,700): gh, lever, ashby, wd (tenant|wdN|site),
 
 ## Accuracy rules Abi cares about most
 - Dates: use the source's real posting date (Greenhouse first_published, Ashby publishedAt, Lever createdAt, Workday startDate, Microsoft postedTs). Day-only dates = noon that day. Lists and LinkedIn show their own (often months-later) date, so their jobs must be verified at the source or borrow the company board's date; unverifiable ones are hidden by default. First-seen time is only used when there's no date at all (iCIMS, TikTok, Rippling) or Workday's vague "Posted Yesterday", never on a board's first check.
-- Level: main must-have years (not the smallest number), ignore "preferred", words-as-numbers, Master's option, "degree OR N years" = 0. **2+ years drops it, and so does 1+ year of *professional* / industry / non-internship experience** (Abi's call: titles say junior but posts ask for this). "1+ years (including internships)" is fine. Senior/experienced wording in the description drops it unless the title says new grad/junior/associate/entry. Not Product Engineer.
+- Level: main must-have years (not the smallest number), ignore "preferred", words-as-numbers, Master's option, "degree OR N years" = 0. **0-2 years is fine (Abi, 2026-12-12); 3+ years drops it, professional or not.** Senior/experienced wording in the description drops it unless the title says new grad/junior/associate/entry. Not Product Engineer.
 - Middle-ground level rule (Abi, 2026-12-07): for titles without new grad/junior/associate/entry/I, also drop when the post *prefers* 3+ years, describes experience in words ("you've shipped X to production and owned it", "operate production ... confidently", "track record of"; school/internship/project sentences don't count), or base pay starts at $180k+.
 - Grad year: she finished her M.S. May 2026. Drop posts for students graduating after mid-2026 or currently enrolled only, unless recent grads are welcome. 2028+ in the title drops it.
 - Wrong fields dropped by title: game, VR/XR, quant/trading, security, diagnostics, controls engineer.
 - Sponsorship: any sentence mentioning sponsorship with a "no" in it (unless it's a yes or "not guaranteed"); clearance of any kind (security, customer, public trust, "obtain and maintain"); US citizens / green card / US persons / export control as a requirement (not EEO boilerplate); defense contractors dropped by name.
 - Resume: chosen by job role from the title (AI→ai, ML→ml, ...); generic SWE picks among backend/fullstack/frontend/ai/ml by skills. Score is weighted: skills named in the title or repeated in the post count more. A job built around a platform none of her resumes have (SAP, Salesforce, ServiceNow, mainframe, Qlik/Tableau, ...) is dropped; missing a mainstream language (C#, Angular) only lowers the score.
-- Order: newest first. "Posted Today" sources (Workday etc.) use the time we first saw the job, never the time of the latest run.
+- Order: best resume match first by default (Abi, 2026-12-12), every job that passes is shown; newest-first is a dashboard option. "Posted Today" sources (Workday etc.) use the time we first saw the job, never the time of the latest run.
 
 ## Be polite to sites
 - The dashboard shows only the last *finished* run (`jobs.shown` = that run's start time); a run in progress re-marks list jobs as keep=1 before checking them, so never show `keep=1` rows directly.
@@ -33,4 +33,10 @@ Jobright job pages sit behind a bot check: never open them. Workday and Workable
 `resumes/` (tex versions in resumes/tex/<role>.tex), `data/jobs.db`, logs, `.env`.
 
 ## Working with Abi
-Plain language, no jargon. Commit after each milestone. She wants accuracy over volume: show why jobs were dropped. Later: deploy so it works from her phone (plan: GitHub Actions + Supabase + Vercel, or Tailscale to the Mac).
+Plain language, no jargon. Commit after each milestone. She wants accuracy over volume: show why jobs were dropped. 
+## Cloud (phone) version
+- `.github/workflows/collect.yml` runs run.py every 3h on GitHub (public repo = free minutes). jobs.db and seed_slugs.txt persist via actions/cache. Resumes come from secret RESUMES_TGZ_B64 (base64 tar.gz of resumes/tex). Secrets SUPABASE_URL / SUPABASE_SERVICE_KEY.
+- radar/cloud.py pushes each finished run to Supabase tables (supabase/schema.sql): shown_jobs, runs, job_status (applied/saved/hidden from the phone).
+- Phone page: docs/index.html on GitHub Pages (docs/config.js holds the Supabase URL + publishable key, safe to be public). Email-code sign-in; Supabase sign-ups are OFF so only Abi's account exists. Never put her email in the repo.
+- run.py deletes 'new' jobs not seen for 4 days to keep the db small.
+- Reset on 2026-12-12: old history wiped (backup data/jobs-backup-2026-12-12.db), applied/hidden kept, boards.first_ok cleared so the next run is a clean baseline.
