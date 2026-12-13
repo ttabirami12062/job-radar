@@ -26,7 +26,7 @@ jobs:
 
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.9"
+          python-version: "3.11"
 
       # Memory between runs: when each job was first seen, and boards found on earlier runs.
       - name: Keep the repo's board list
@@ -65,7 +65,7 @@ jobs:
         uses: actions/deploy-pages@v4
 
       - uses: actions/cache/save@v4
-        if: always()
+        if: always() && hashFiles('data/jobs.db') != ''
         with:
           path: |
             data/jobs.db
