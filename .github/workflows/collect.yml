@@ -98,12 +98,8 @@ jobs:
           WORKDAY_PREFETCHED: workday
         run: python -u run.py
 
-      - name: Build the locked phone page
-        env:
-          JOBS_PASSWORD: ${{ secrets.JOBS_PASSWORD }}
-        run: |
-          pip install --quiet cryptography==43.0.3
-          python tools/lock_site.py
+      - name: Build the phone page
+        run: python tools/lock_site.py
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site

@@ -72,10 +72,6 @@
   .ai b { color: var(--accent); }
   .empty { text-align: center; color: var(--muted); padding: 60px 0; }
   .runlog { font-size: 12px; color: var(--muted); padding-bottom: 8px; white-space: pre-wrap; }
-  .login { max-width: 380px; margin: 14vh auto 0; padding: 0 16px; display: flex; flex-direction: column; gap: 10px; }
-  .login input { font: inherit; font-size: 16px; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--text); }
-  .login p, .login small { color: var(--muted); margin: 0; }
-  .login button { padding: 10px 12px; }
   .sync { font-size: 12px; color: var(--muted); }
   @media (max-width: 640px) {
     .card { grid-template-columns: 44px 1fr; }
@@ -86,22 +82,14 @@
 </style>
 </head>
 <body>
-<div class="login" id="login" hidden>
-  <h1>Job Radar</h1>
-  <p id="loginMsg">Type your Job Radar password to unlock your jobs.</p>
-  <input type="password" id="pw" placeholder="Job Radar password" autocomplete="current-password">
-  <input type="password" id="ghKey" placeholder="GitHub key (optional, starts with github_pat_)" autocomplete="off">
-  <small>The GitHub key lets Applied / Saved / Hidden sync between your phone and laptop. Without it they're saved on this device only.</small>
-  <button class="primary" id="unlock">Unlock</button>
-</div>
-<div id="app" hidden>
+<div id="app">
 <header>
   <div class="wrap">
     <div class="top">
       <h1>Job Radar</h1>
       <div class="meta" id="meta">Loading…</div>
       <span class="sync" id="sync"></span>
-      <button id="lockBtn">Lock</button>
+      <button id="syncBtn">Sync</button>
     </div>
     <div class="runlog" id="runlog" hidden></div>
     <div class="tabs" id="tabs"></div>
@@ -285,13 +273,19 @@ async function gh(method, body) {
   return r.json();
 }
 
-async function loadStatuses(pw) {
+async function loadStatuses() {
   statuses = JSON.parse(store.get("jr_status") || "{}");
-  if (!store.get("jr_gh")) { $("sync").textContent = "saved on this device"; return; }
+  const key = store.get("jr_gh");
+  if (!key) { $("sync").textContent = "saved on this device only"; return; }
   try {
     const f = await gh("GET");
     statusSha = f ? f.sha : null;
-    if (f) statuses = await unlockBox(JSON.parse(atob(f.content.replace(/\n/g, ""))), pw);
+    if (f) {
+      const box = JSON.parse(atob(f.content.replace(/\n/g, "")));
+      // Locked with the sync key; older copies were locked with the old page password.
+      try { statuses = await unlockBox(box, key); }
+      catch { statuses = await unlockBox(box, store.get("jr_pw") || ""); await saveStatuses(); }
+    }
     store.set("jr_status", JSON.stringify(statuses));
     $("sync").textContent = "synced";
   } catch (e) { $("sync").textContent = "sync off: " + e.message; }
@@ -301,29 +295,27 @@ async function saveStatuses() {
   store.set("jr_status", JSON.stringify(statuses));
   if (!store.get("jr_gh")) return;
   try {
-    const box = await lockBox(statuses, store.get("jr_pw"));
+    const box = await lockBox(statuses, store.get("jr_gh"));
     const body = {message: "Update job statuses", branch: "status", content: btoa(JSON.stringify(box))};
     if (statusSha) body.sha = statusSha;
     statusSha = (await gh("PUT", body)).content.sha;
     $("sync").textContent = "synced";
   } catch (e) {
     $("sync").textContent = "not synced: " + e.message;
-    statusSha = null; await loadStatuses(store.get("jr_pw")).catch(() => {});
+    statusSha = null; await loadStatuses().catch(() => {});
   }
 }
 
 async function load() {
-  const pw = store.get("jr_pw");
   let data;
   try {
-    const box = await (await fetch("jobs.json?t=" + Date.now(), {cache: "no-store"})).json();
-    data = await unlockBox(box, pw);
+    data = await (await fetch("jobs.json?t=" + Date.now(), {cache: "no-store"})).json();
   } catch (e) {
-    store.set("jr_pw", null);
-    return showLogin("That password didn't unlock the jobs. Try again.");
+    $("meta").textContent = "Couldn't load jobs. Pull down to refresh.";
+    return;
   }
-  $("login").hidden = true; $("app").hidden = false;
-  await loadStatuses(pw);
+  if (!data.jobs) { $("meta").textContent = "The new job list arrives with the next check (every 3 hours)."; return; }
+  await loadStatuses();
   const byKey = new Map(data.jobs.map((j) => [j.key, {...j, status: "new"}]));
   // Applied / saved / hidden jobs stay in their tabs after they drop off the fresh list.
   for (const [key, s] of Object.entries(statuses)) {
@@ -347,24 +339,16 @@ async function setStatus(key, status) {
   await saveStatuses();
 }
 
-function showLogin(msg) {
-  $("app").hidden = true; $("login").hidden = false;
-  if (msg) $("loginMsg").textContent = msg;
-  $("ghKey").value = store.get("jr_gh") || "";
-}
-
-$("unlock").onclick = () => {
-  const pw = $("pw").value;
-  if (!pw) return;
-  store.set("jr_pw", pw);
-  store.set("jr_gh", $("ghKey").value.trim() || null);
-  $("pw").value = "";
-  $("loginMsg").textContent = "Unlocking…";
+$("syncBtn").onclick = () => {
+  const now = store.get("jr_gh");
+  const key = prompt(now ? "Sync is on. Paste a new GitHub key to replace it, or clear the box to turn sync off."
+                         : "Paste your GitHub sync key (starts with github_pat_) so Applied / Saved / Hidden sync between devices.",
+                     now || "");
+  if (key === null) return;
+  store.set("jr_gh", key.trim() || null);
   load();
 };
-$("pw").addEventListener("keydown", (e) => { if (e.key === "Enter") $("unlock").click(); });
-$("lockBtn").onclick = () => { store.set("jr_pw", null); showLogin("Locked. Type your password to unlock."); };
-document.addEventListener("visibilitychange", () => { if (!document.hidden && !$("app").hidden) load(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
 
 document.addEventListener("click", (e) => {
   const t = e.target.closest("[data-tab],[data-role],[data-s],a.apply");
@@ -382,7 +366,7 @@ document.addEventListener("click", (e) => {
   }
 });
 ["q", "minScore", "sort", "unverified"].forEach((id) => $(id).addEventListener("input", render));
-store.get("jr_pw") ? load() : showLogin();
+load();
 </script>
 </body>
 </html>
