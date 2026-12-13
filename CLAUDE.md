@@ -35,6 +35,8 @@ Jobright job pages sit behind a bot check: never open them. Workday and Workable
 ## Working with Abi
 Plain language, no jargon. Commit after each milestone. She wants accuracy over volume: show why jobs were dropped. 
 ## Cloud (phone) version — GitHub only (Abi has no free Supabase slot and won't pause projects)
+- Workday: job `workday` in the workflow runs tools/workday_shard.py on 8 machines (8 IPs, 3 boards at a time each); run.py loads their saved results via WORKDAY_PREFETCHED instead of asking Workday from one IP (which got ~1,600 of ~1,800 boards refused with 429 / DNS errors).
+- The Mac's launchd agents are OFF since 2026-12-13 (plists renamed *.plist.off in ~/Library/LaunchAgents); GitHub does the searching.
 - `.github/workflows/collect.yml` runs run.py every 3h on GitHub (public repo = free minutes). jobs.db and seed_slugs.txt persist via actions/cache. Resumes come from secret RESUMES_TGZ_B64 (base64 tar.gz of resumes/tex).
 - tools/lock_site.py (CI only, uses `cryptography`) copies docs/ to site/ and adds jobs.json = fresh_jobs + run_summary locked with secret JOBS_PASSWORD (AES-GCM, PBKDF2-SHA256 310k). Deployed to GitHub Pages: https://ttabirami12062.github.io/job-radar/
 - docs/index.html unlocks with WebCrypto. Applied/Saved/Hidden live in a locked status.json on the `status` branch, written via the GitHub API with a fine-grained token (this repo, Contents read/write) the phone keeps in localStorage; without a token they stay on that device. Never put her email or password in the repo.

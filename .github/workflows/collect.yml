@@ -11,13 +11,50 @@ concurrency:
 
 permissions:
   contents: read
-  pages: write      # publish the phone page
-  id-token: write
 
 jobs:
+  # Workday blocks one address that asks about ~1,800 companies, so 8 machines
+  # (8 addresses) each read a slice at the same time.
+  workday:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        slice: [0, 1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Keep the repo's board list
+        run: cp data/seed_slugs.txt "$RUNNER_TEMP/seeds.repo"
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            data/jobs.db
+            data/seed_slugs.txt
+          key: job-radar-${{ github.run_id }}
+          restore-keys: job-radar-
+      - name: Merge board lists
+        run: cat "$RUNNER_TEMP/seeds.repo" data/seed_slugs.txt | sort -u > "$RUNNER_TEMP/seeds" && mv "$RUNNER_TEMP/seeds" data/seed_slugs.txt
+      - name: Read this slice of Workday boards
+        run: python -u tools/workday_shard.py ${{ matrix.slice }}/8 workday/slice-${{ matrix.slice }}.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: workday-${{ matrix.slice }}
+          path: workday/
+          retention-days: 1
+
   collect:
+    needs: workday
+    if: always()   # still run if a Workday slice failed; its boards are read directly
     runs-on: ubuntu-latest
     timeout-minutes: 150
+    permissions:
+      contents: read
+      pages: write      # publish the phone page
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
@@ -41,6 +78,13 @@ jobs:
       - name: Merge board lists
         run: cat "$RUNNER_TEMP/seeds.repo" data/seed_slugs.txt | sort -u > "$RUNNER_TEMP/seeds" && mv "$RUNNER_TEMP/seeds" data/seed_slugs.txt
 
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: workday-*
+          path: workday
+          merge-multiple: true
+
       - name: Unpack resumes (private secret, never in the repo)
         env:
           RESUMES_TGZ_B64: ${{ secrets.RESUMES_TGZ_B64 }}
@@ -50,6 +94,8 @@ jobs:
           ls resumes/tex | wc -l
 
       - name: Find fresh jobs
+        env:
+          WORKDAY_PREFETCHED: workday
         run: python -u run.py
 
       - name: Build the locked phone page

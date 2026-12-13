@@ -8,6 +8,7 @@ import fcntl
 import re
 import subprocess
 import json
+import os
 import sqlite3
 import sys
 import time
@@ -73,6 +74,8 @@ RUN_START = time.time()
 
 
 def lane_of(ats):
+    if os.environ.get("WORKDAY_PREFETCHED") and ats in ("workday", "workday_site"):
+        return "other"  # already read on other machines; just loading saved results
     return {"workday": "workday", "workday_site": "workday", "workable": "workable"}.get(ats, "other")
 
 
@@ -86,7 +89,30 @@ def fetch(ats, slug, list_texts):
         source_secs[ats] += time.time() - t
 
 
+def _prefetched():
+    """Workday results saved by tools/workday_shard.py on separate machines (GitHub Actions)."""
+    folder = os.environ.get("WORKDAY_PREFETCHED")
+    out = {}
+    if folder:
+        for f in Path(folder).glob("*.json"):
+            for r in json.loads(f.read_text()):
+                out[(r["ats"], r["slug"])] = r
+        print(f"  using saved results for {len(out)} Workday boards")
+    return out
+
+
+PREFETCHED = None
+
+
 def _fetch(ats, slug, list_texts):
+    global PREFETCHED
+    if PREFETCHED is None:
+        PREFETCHED = _prefetched()
+    saved = PREFETCHED.get((ats, slug))
+    if saved:
+        if saved["error"]:
+            raise RuntimeError(saved["error"])
+        return saved["jobs"]
     if ats == "list":
         return lists.lists_source(list_texts, title_ok)
     if ats == "linkedin":
