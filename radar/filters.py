@@ -28,7 +28,7 @@ TITLE_SKIP = re.compile(
     r"neuro|clinical|nurse|financial|accountant|technical writer|\bhubspot|salesforce developer|"
     r"coordinator|key holder|cashier|retail|\bstore\b|\bts\b|mid[- ]?level|expert|devops|"
     r"tester|\bqa\b|quality assurance|\bemb\b|\bcno\b|power platform|consultant|customer success|"
-    r"\bgame|\bvr\b|\bar/vr\b|\bxr\b|quantitative|\bquant\b|trading|security|diagnostic|controls engineer|"
+    r"identity and access|\biam\b|\bgame|\bvr\b|\bar/vr\b|\bxr\b|quantitative|\bquant\b|trading|security|diagnostic|controls engineer|"
     r"\b20(2[8-9]|3\d)\b",
     re.I,
 )
@@ -372,7 +372,7 @@ CITIZEN_ONLY_COMPANIES = re.compile(
     r"booz allen|\bcaci\b|peraton|parsons|\bsmx\b|anduril|spacex|naval nuclear|mantech|\bmitre\b|"
     r"sandia|los alamos|lawrence livermore|huntington ingalls|keylogic|american systems|b/core|"
     r"wyetech|woodsong|altron|ita international|bluestaq|noblis|\bgdit\b|textron|sierra nevada|"
-    r"shield ai|^shield$|palantir usg|jacobs|amentum|\bkbr\b|\bv2x\b|chenega|\bicf\b|aerovironment|\bav\b",
+    r"shield ai|^shield$|belay tech|swift group|rei systems|palantir usg|jacobs|amentum|\bkbr\b|\bv2x\b|chenega|\bicf\b|aerovironment|\bav\b",
     re.I,
 )
 
