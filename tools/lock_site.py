@@ -26,7 +26,9 @@ def lock(obj, password):
 
 
 def main():
-    password = os.environ["JOBS_PASSWORD"]
+    password = os.environ.get("JOBS_PASSWORD", "")
+    if len(password) < 12:
+        raise SystemExit("JOBS_PASSWORD secret is missing or shorter than 12 characters; not publishing.")
     site = ROOT / "site"
     shutil.rmtree(site, ignore_errors=True)
     shutil.copytree(ROOT / "docs", site)
