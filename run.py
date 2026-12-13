@@ -16,7 +16,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from pathlib import Path
 
-from radar import ai_review, cloud, filters, lists, match, verify
+from radar import ai_review, filters, lists, match, verify
 from datetime import timedelta
 from radar.sources import COARSE, FETCHERS
 
@@ -387,12 +387,7 @@ def main():
     db.commit()
     public = [{k: v for k, v in j.items() if k not in ("description", "baseline")} for j in kept]
     (DATA / "fresh_jobs.json").write_text(json.dumps(public, indent=2))
-    if cloud.enabled():
-        try:
-            cloud.publish(public, run_row)
-            print("Sent the job list to the phone page.")
-        except Exception as e:  # never lose a run because the upload failed
-            print(f"Could not send the job list to the phone page: {e}")
+    (DATA / "run_summary.json").write_text(json.dumps(run_row))  # for the phone page
 
     print("\nTime spent per source (summed across parallel workers):",
           ", ".join(f"{a} {s / 60:.1f}m" for a, s in source_secs.most_common()))

@@ -11,11 +11,16 @@ concurrency:
 
 permissions:
   contents: read
+  pages: write      # publish the phone page
+  id-token: write
 
 jobs:
   collect:
     runs-on: ubuntu-latest
     timeout-minutes: 150
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
 
@@ -45,10 +50,19 @@ jobs:
           ls resumes/tex | wc -l
 
       - name: Find fresh jobs
-        env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
         run: python -u run.py
+
+      - name: Build the locked phone page
+        env:
+          JOBS_PASSWORD: ${{ secrets.JOBS_PASSWORD }}
+        run: |
+          pip install --quiet cryptography==43.0.3
+          python tools/lock_site.py
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4
 
       - uses: actions/cache/save@v4
         if: always()

@@ -34,9 +34,9 @@ Jobright job pages sit behind a bot check: never open them. Workday and Workable
 
 ## Working with Abi
 Plain language, no jargon. Commit after each milestone. She wants accuracy over volume: show why jobs were dropped. 
-## Cloud (phone) version
-- `.github/workflows/collect.yml` runs run.py every 3h on GitHub (public repo = free minutes). jobs.db and seed_slugs.txt persist via actions/cache. Resumes come from secret RESUMES_TGZ_B64 (base64 tar.gz of resumes/tex). Secrets SUPABASE_URL / SUPABASE_SERVICE_KEY.
-- radar/cloud.py pushes each finished run to Supabase tables (supabase/schema.sql): shown_jobs, runs, job_status (applied/saved/hidden from the phone).
-- Phone page: docs/index.html on GitHub Pages (docs/config.js holds the Supabase URL + publishable key, safe to be public). Email-code sign-in; Supabase sign-ups are OFF so only Abi's account exists. Never put her email in the repo.
+## Cloud (phone) version — GitHub only (Abi has no free Supabase slot and won't pause projects)
+- `.github/workflows/collect.yml` runs run.py every 3h on GitHub (public repo = free minutes). jobs.db and seed_slugs.txt persist via actions/cache. Resumes come from secret RESUMES_TGZ_B64 (base64 tar.gz of resumes/tex).
+- tools/lock_site.py (CI only, uses `cryptography`) copies docs/ to site/ and adds jobs.json = fresh_jobs + run_summary locked with secret JOBS_PASSWORD (AES-GCM, PBKDF2-SHA256 310k). Deployed to GitHub Pages: https://ttabirami12062.github.io/job-radar/
+- docs/index.html unlocks with WebCrypto. Applied/Saved/Hidden live in a locked status.json on the `status` branch, written via the GitHub API with a fine-grained token (this repo, Contents read/write) the phone keeps in localStorage; without a token they stay on that device. Never put her email or password in the repo.
 - run.py deletes 'new' jobs not seen for 4 days to keep the db small.
 - Reset on 2026-12-12: old history wiped (backup data/jobs-backup-2026-12-12.db), applied/hidden kept, boards.first_ok cleared so the next run is a clean baseline.

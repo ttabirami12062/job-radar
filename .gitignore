@@ -9,3 +9,5 @@ data/run.lock
 data/*.log
 data/*.db-journal
 .env
+data/run_summary.json
+site/
