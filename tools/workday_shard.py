@@ -2,11 +2,12 @@
 
     python tools/workday_shard.py 3/8 out/workday-3.json
 
-Workday blocks one address that asks about ~1,800 companies, so the workflow runs 8 of these
+Workday blocks one address that asks about ~1,800 companies, so the workflow runs 20 of these
 at once on separate machines (separate addresses). run.py then reads the saved results
 (WORKDAY_PREFETCHED=<folder>) instead of asking Workday itself.
 """
 import json
+import sqlite3
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -16,10 +17,10 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from run import load_companies, title_ok  # noqa: E402
-from radar.sources import FETCHERS  # noqa: E402
+from radar.sources import FETCHERS, WORKDAY_KNOWN  # noqa: E402
 
 WORKDAY = ("workday", "workday_site")
-BUDGET_SECS = 50 * 60
+BUDGET_SECS = 80 * 60
 
 
 def main():
@@ -27,6 +28,13 @@ def main():
     out = Path(sys.argv[2])
     boards = [c for c in load_companies() if c[0] in WORKDAY][i::n]
     start = time.time()
+    db = ROOT / "data" / "jobs.db"
+    if db.exists():
+        con = sqlite3.connect(db)
+        WORKDAY_KNOWN.update(con.execute(
+            "select url, description from jobs where ats='workday' and coalesce(description,'') != ''"))
+        con.close()
+    print(f"{len(WORKDAY_KNOWN)} Workday descriptions already known")
 
     def one(board):
         ats, slug = board

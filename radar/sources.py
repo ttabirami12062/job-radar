@@ -21,6 +21,9 @@ WORKDAY_SLOTS = threading.Semaphore(5)
 # the GitHub Workday slices set WORKDAY_INTERVAL (seconds between requests on that machine).
 _WD_LOCK = threading.Lock()
 _WD_NEXT = [0.0]
+# url -> description of Workday jobs already read on an earlier run (filled by the GitHub
+# Workday slices from jobs.db), so a job seen again isn't asked for a second time.
+WORKDAY_KNOWN = {}
 
 
 def workday_json(url, body=None):
@@ -188,8 +191,10 @@ def _workday(slug, title_ok=None, host=None, link_base=None):
             posted = workday_posted(label, now)
             # Descriptions cost one extra request each, so only fetch them for
             # fresh jobs whose title already looks right.
-            desc = ""
-            if (not posted or now - posted <= timedelta(days=2)) and (title_ok is None or title_ok(p.get("title", ""))):
+            # "Posted Today"/"Yesterday" only: older ones are past the 24-hour window anyway.
+            desc = WORKDAY_KNOWN.get(f"{link_base}{path}", "")
+            if (not desc and (not posted or now - posted <= timedelta(hours=36))
+                    and (title_ok is None or title_ok(p.get("title", "")))):
                 try:
                     info = workday_json(f"{api}{path}").get("jobPostingInfo", {})
                     desc = strip_html(info.get("jobDescription"))
