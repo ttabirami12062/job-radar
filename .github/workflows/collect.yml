@@ -13,15 +13,15 @@ permissions:
   contents: read
 
 jobs:
-  # Workday blocks one address that asks about ~1,800 companies, so 8 machines
-  # (8 addresses) each read a slice at the same time.
+  # Workday refuses an address after a quick burst, so 12 machines (12 addresses) each
+  # read a slice at the same time, spacing their requests 3 seconds apart.
   workday:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        slice: [0, 1, 2, 3, 4, 5, 6, 7]
+        slice: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -39,7 +39,9 @@ jobs:
       - name: Merge board lists
         run: cat "$RUNNER_TEMP/seeds.repo" data/seed_slugs.txt | sort -u > "$RUNNER_TEMP/seeds" && mv "$RUNNER_TEMP/seeds" data/seed_slugs.txt
       - name: Read this slice of Workday boards
-        run: python -u tools/workday_shard.py ${{ matrix.slice }}/8 workday/slice-${{ matrix.slice }}.json
+        env:
+          WORKDAY_INTERVAL: "3"   # seconds between Workday requests on this machine
+        run: python -u tools/workday_shard.py ${{ matrix.slice }}/12 workday/slice-${{ matrix.slice }}.json
       - uses: actions/upload-artifact@v4
         with:
           name: workday-${{ matrix.slice }}

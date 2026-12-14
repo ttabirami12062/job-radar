@@ -4,6 +4,7 @@ Every fetcher returns the same shape, so the filters never care where a job came
 """
 import html
 import json
+import os
 import re
 import threading
 import time
@@ -16,6 +17,29 @@ UA = {"User-Agent": "Mozilla/5.0 (job-radar personal job search)"}
 
 # Workday rate-limits hard (HTTP 429) when many companies are asked at once.
 WORKDAY_SLOTS = threading.Semaphore(5)
+# Workday refuses an address after a quick burst, so space its requests out. 0 on the Mac;
+# the GitHub Workday slices set WORKDAY_INTERVAL (seconds between requests on that machine).
+_WD_LOCK = threading.Lock()
+_WD_NEXT = [0.0]
+
+
+def workday_json(url, body=None):
+    interval = float(os.environ.get("WORKDAY_INTERVAL") or 0)
+    for attempt in range(3):
+        if interval:
+            with _WD_LOCK:
+                wait = _WD_NEXT[0] - time.time()
+                if wait > 0:
+                    time.sleep(wait)
+                _WD_NEXT[0] = time.time() + interval
+        try:
+            return get_json(url, body)
+        except urllib.error.HTTPError as e:
+            if e.code != 429 or attempt == 2 or not interval:
+                raise
+            # Told to slow down: pause this whole machine's Workday requests for a minute.
+            with _WD_LOCK:
+                _WD_NEXT[0] = time.time() + 60
 WORKABLE_SLOTS = threading.Semaphore(2)
 
 
@@ -146,7 +170,7 @@ def _workday(slug, title_ok=None, host=None, link_base=None):
     # instead of ~10, which keeps Workday from refusing us.
     pages, offset = [], 0
     while offset < WORKDAY_MAX_RESULTS:
-        d = get_json(f"{api}/jobs", {"appliedFacets": {}, "limit": 20, "offset": offset, "searchText": ""})
+        d = workday_json(f"{api}/jobs", {"appliedFacets": {}, "limit": 20, "offset": offset, "searchText": ""})
         pages.append(d)
         offset += 20
         posts = d.get("jobPostings") or []
@@ -167,7 +191,7 @@ def _workday(slug, title_ok=None, host=None, link_base=None):
             desc = ""
             if (not posted or now - posted <= timedelta(days=2)) and (title_ok is None or title_ok(p.get("title", ""))):
                 try:
-                    info = get_json(f"{api}{path}").get("jobPostingInfo", {})
+                    info = workday_json(f"{api}{path}").get("jobPostingInfo", {})
                     desc = strip_html(info.get("jobDescription"))
                 except Exception:
                     pass
